@@ -216,3 +216,12 @@ class ProfileTests(APITestCase):
             with self.subTest(who='admin', url=url):
                 r = self.client.get(url) if method == 'get' else self.post(url, {})
                 self.assertEqual((r.status_code, r.data['detail']), (403, 'You do not have access to this page.'))
+
+    def test_deleting_student_deletes_photo(self):
+        # A personal photo must not stay public once the account is gone.
+        self.upload(PNG)
+        self.student.refresh_from_db()
+        name = self.student.profile.photo.name
+        self.assertTrue(default_storage.exists(name))
+        self.student.delete()
+        self.assertFalse(default_storage.exists(name))

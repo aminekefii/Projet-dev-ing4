@@ -1,5 +1,7 @@
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models
+from django.db.models.signals import post_delete
+from django.dispatch import receiver
 
 STUDENT = 'student'
 ADMIN = 'admin'
@@ -61,3 +63,10 @@ class Profile(models.Model):
 
     def __str__(self):
         return f'Profile of {self.user.email}'
+
+
+@receiver(post_delete, sender=Profile)
+def delete_profile_photo(sender, instance, **kwargs):
+    """Deleting a student (cascade) or a profile also deletes the photo file: it must not stay public."""
+    if instance.photo:
+        instance.photo.delete(save=False)
