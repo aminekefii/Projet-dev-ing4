@@ -57,12 +57,14 @@ class MessagesView(APIView):
 
     def post(self, request):
         user = request.user
+        # A JSON list, string or number is not a form: treat it as empty (400, not a crash).
+        data = request.data if isinstance(request.data, dict) else {}
         if user.is_authenticated and user.role == STUDENT:
             # Trust the account, not the form (v1: the fields are read-only for students).
             name, surname, email = user.first_name.strip(), user.last_name.strip(), user.email.strip()
         else:
-            name, surname, email = text(request.data, 'name'), text(request.data, 'surname'), text(request.data, 'email')
-        message = text(request.data, 'message')
+            name, surname, email = text(data, 'name'), text(data, 'surname'), text(data, 'email')
+        message = text(data, 'message')
 
         if not (name and surname and email and message):
             return error('Please fill in all fields.')

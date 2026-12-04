@@ -74,6 +74,13 @@ class ContactTests(APITestCase):
         self.assertEqual(r.status_code, 400)
         self.assertFalse(ContactMessage.objects.exists())
 
+    def test_non_object_body_is_400_not_500(self):
+        for body in ([1, 2], 'abc', 5):
+            with self.subTest(body=body):
+                r = self.post(URL, body)
+                self.assertEqual((r.status_code, r.data['detail']), (400, 'Please fill in all fields.'))
+        self.assertFalse(ContactMessage.objects.exists())
+
     def test_lengths_are_cut(self):
         self.assertEqual(self.post(URL, {**FORM, 'name': 'a' * 150}).status_code, 201)
         self.assertEqual(len(ContactMessage.objects.get().name), 100)
