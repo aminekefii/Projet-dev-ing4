@@ -9,6 +9,7 @@ from django.utils import timezone
 from news.models import NewsImage
 
 SEED_DIR = Path(__file__).resolve().parents[2] / 'seed_images'
+IMAGE_SUFFIXES = {'.jpg', '.jpeg', '.png', '.webp', '.gif'}
 
 
 class Command(BaseCommand):
@@ -17,7 +18,9 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         created = 0
         now = timezone.now()
-        for i, path in enumerate(sorted(SEED_DIR.iterdir())):
+        # Only image files: skips Thumbs.db, desktop.ini and other files the OS drops into folders.
+        images = sorted(p for p in SEED_DIR.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_SUFFIXES)
+        for i, path in enumerate(images):
             if NewsImage.objects.filter(image=f'news/{path.name}').exists():
                 continue
             news = NewsImage(size_bytes=path.stat().st_size)

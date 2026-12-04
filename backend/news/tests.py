@@ -4,6 +4,7 @@ import shutil
 import tempfile
 from datetime import timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 from django.conf import settings
 from django.contrib.auth.models import Group
@@ -171,6 +172,20 @@ class NewsTests(APITestCase):
             self.assertTrue(n.image.name.startswith('news/'))
         dates = list(NewsImage.objects.values_list('uploaded_at', flat=True))
         self.assertEqual(len(set(dates)), 8)
+
+
+    def test_seed_news_skips_non_images(self):
+        # Windows Explorer drops Thumbs.db / desktop.ini into image folders: they must not become news images.
+        seed_dir = Path(tempfile.mkdtemp(prefix='news-seed-'))
+        try:
+            (seed_dir / 'photo.jpg').write_bytes(JPEG + b'\x00' * 10)
+            (seed_dir / 'Thumbs.db').write_bytes(b'junk')
+            (seed_dir / 'desktop.ini').write_text('[.ShellClassInfo]')
+            with patch('news.management.commands.seed_news.SEED_DIR', seed_dir):
+                call_command('seed_news', stdout=StringIO())
+            self.assertEqual([n.name for n in NewsImage.objects.all()], ['photo.jpg'])
+        finally:
+            shutil.rmtree(seed_dir, ignore_errors=True)
 
 
 class MediaSettingsTests(SimpleTestCase):
