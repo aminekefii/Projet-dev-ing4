@@ -77,7 +77,7 @@ export default function AdminNews() {
               <div {...wow('fadeInDown', '0.8s', undefined, 'fe-head')}>
                 <h6>TEK-UP Admin Console</h6>
                 <h2><em>News</em> &amp; Achievements</h2>
-                <p>Upload photos to the homepage carousel. Images appear on the public landing page in upload order — newest first. Supported formats: JPG, PNG, WEBP, GIF (max 1 MB).</p>
+                <p>Upload photos to the homepage carousel. Images appear on the public landing page in upload order — newest first. Supported formats: JPG, PNG, WEBP, GIF (max 5 MB).</p>
               </div>
             </div>
           </div>
@@ -108,7 +108,7 @@ export default function AdminNews() {
                   >
                     <span className="news-admin-upload__icon"><i className="fa fa-cloud-upload" aria-hidden="true"></i></span>
                     <span className="news-admin-upload__title">Click to choose an image</span>
-                    <span className="news-admin-upload__hint">or drag &amp; drop &middot; JPG / PNG / WEBP / GIF &middot; up to 1 MB</span>
+                    <span className="news-admin-upload__hint">or drag &amp; drop &middot; JPG / PNG / WEBP / GIF &middot; up to 5 MB</span>
                     <span className="news-admin-upload__filename" id="news-filename">
                       {file ? `${file.name}  ·  ${Math.round(file.size / 1024).toLocaleString()} KB` : ''}
                     </span>

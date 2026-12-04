@@ -89,7 +89,7 @@ export interface ContactMessage {
 export interface NewsImage {
   id: number
   name: string
-  url: string // /assets/images/news/... or a data URL
+  url: string // from Django: /media/news/... in dev, a storage URL later
   sizeBytes: number
   uploadedAt: string
 }

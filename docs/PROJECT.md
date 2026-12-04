@@ -75,6 +75,24 @@ Project_v2/
    - The admin dashboard's "unread messages" number comes from Django; its other numbers still come from the mock until stats moves.
    - `python manage.py seed_messages` creates the demo message (Sarra Ben Ali).
    - Automated tests: `python manage.py test contact` (10 tests).
+9. **News images connected to Django** (news app, 2026-12-04)
+   - New `news` app, model `NewsImage` (file, size, upload date), visible in the Django admin. The homepage carousel and the admin News page now call Django.
+   - Same rules as v1: JPG / PNG / WEBP / GIF up to **5 MB** (the mock allowed only 1 MB because of browser storage), the format is read from the file's content, not its name, and files are renamed `news_<time>_<random>.<ext>`. Deleting an image also deletes the file.
+   - The 8 demo photos moved from `frontend/public/assets/images/news/` to `backend/news/seed_images/`; `python manage.py seed_news` uploads them into the storage (running it twice adds nothing).
+   - Automated tests: `python manage.py test news` (10 tests).
+
+### File storage
+
+Uploaded files go through Django's storage layer, so the code is the same wherever the files live:
+
+| Where | Storage |
+|---|---|
+| Development | local folder `backend/media/public/` (kept out of Git), served by Django at `/media/` (the Vite dev server forwards `/media` too) |
+| Docker (project validation, next step) | SeaweedFS, an S3-compatible storage container |
+| Real deployment | a hosted S3 service (AWS S3, Cloudflare R2, …): only the settings change |
+
+Course videos stay in `backend/media/courses/`, **outside** `MEDIA_ROOT`, so they are never public: Django checks the enrolment first.
+MinIO was considered but its free edition is no longer maintained (GitHub repository archived in April 2026, official Docker image removed), so SeaweedFS was chosen instead.
 
 ## Auth API
 
@@ -114,6 +132,14 @@ Passwords follow Django's rules: at least 8 characters, not too common, not all 
 | POST | `/api/messages/<id>/mark-unread/` | admin | Marks it unread (204) |
 | POST | `/api/messages/<id>/delete/` | admin | Deletes it (204) |
 
+## News API
+
+| Method | URL | Who | What it does |
+|---|---|---|---|
+| GET | `/api/news/` | anyone | `[{id, name, url, sizeBytes, uploadedAt}]`, newest first |
+| POST | `/api/news/` | admin | Multipart form, field `image`. Saves it (201). Too large / wrong format / no file → 400 |
+| POST | `/api/news/<id>/delete/` | admin | Deletes the image and its file (200). Unknown → 404 |
+
 ## How to run
 
 **Frontend**
@@ -135,6 +161,7 @@ python manage.py migrate               # create / update the database
 python manage.py seed_demo_users       # first time: demo accounts from frontend/README.md
 python manage.py seed_courses          # then: certifications, courses, demo enrolments
 python manage.py seed_messages         # demo contact message
+python manage.py seed_news             # demo news photos
 python manage.py createsuperuser       # optional: your own admin account
 python manage.py runserver             # http://127.0.0.1:8000  (admin panel: /admin/)
 python manage.py test                  # run the tests
@@ -142,5 +169,5 @@ python manage.py test                  # run the tests
 
 ## Next steps
 
-- Move the other features from the mock API to Django, one by one. Still on the mock: news, profile, white test and vouchers (teammate branch `feature/t3-exams-vouchers`), stats (last, once everything else is on Django).
-- Switch to PostgreSQL and add the backend to `docker-compose.yml` (until then, the Docker production build at :8088 can't sign in: it has no backend behind `/api`).
+- Move the other features from the mock API to Django, one by one. Still on the mock: profile, white test and vouchers (teammate branch `feature/t3-exams-vouchers`), stats (last, once everything else is on Django).
+- Switch to PostgreSQL and add the backend, Nginx and SeaweedFS (S3 storage for news images and course videos) to `docker-compose.yml` (until then, the Docker production build at :8088 can't sign in: it has no backend behind `/api`).

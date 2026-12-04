@@ -3,8 +3,9 @@ import { db, save } from './db'
 import { ApiError } from './errors'
 import type { Profile, PublicUser } from './types'
 import { delay, nowIso, readFileAsDataUrl, requireRole, toPublic } from './util'
-import { MAX_UPLOAD_BYTES } from './news'
 
+// The mock keeps the photo in browser storage, so it stays small until profile moves to Django.
+const MAX_UPLOAD_BYTES = 1024 * 1024
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 
 export interface ProfileView {
