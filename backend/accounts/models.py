@@ -47,3 +47,17 @@ class User(AbstractUser):
 
     def __str__(self):
         return self.email
+
+
+class Profile(models.Model):
+    """What the student can edit on the Profile page (v1 table `profiles`). Created on first use."""
+
+    user = models.OneToOneField(User, on_delete=models.CASCADE, primary_key=True, related_name='profile')
+    phone = models.CharField(max_length=50, blank=True)
+    address = models.CharField(max_length=255, blank=True)
+    # FileField, not ImageField: the format is checked from the file's bytes (config.uploads), no Pillow needed.
+    photo = models.FileField(upload_to='avatars/', blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f'Profile of {self.user.email}'

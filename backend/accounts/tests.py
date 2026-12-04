@@ -92,3 +92,127 @@ class AuthTests(APITestCase):
         staff = User.objects.create_user('staff@tek-up.de', 'blue-falcon-42')
         staff.groups.add(Group.objects.get(name='admin'))
         self.assertEqual(staff.role, 'admin')
+
+
+# ---------- Profile ----------
+
+import shutil
+import tempfile
+
+from django.core.files.storage import default_storage
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
+
+from courses.models import Certification, Enrolment
+
+PROFILE = '/api/auth/profile/'
+PHOTO = '/api/auth/profile/photo/'
+PASSWORD = 'blue-falcon-42'
+PNG = b'\x89PNG\r\n\x1a\n' + b'\x00' * 20
+JPG = b'\xff\xd8\xff\xe0' + b'\x00' * 20
+GIF = b'GIF89a' + b'\x00' * 20
+
+
+class ProfileTests(APITestCase):
+    def setUp(self):
+        media = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, media, ignore_errors=True)
+        settings_override = override_settings(MEDIA_ROOT=media)
+        settings_override.enable()
+        self.addCleanup(settings_override.disable)
+
+        self.student = User.objects.create_user('stu@tek-up.de', PASSWORD, first_name='Stu', last_name='Dent')
+        self.client = APIClient(enforce_csrf_checks=True)
+        self.client.get(CSRF)
+        self.post(LOGIN, {'email': 'stu@tek-up.de', 'password': PASSWORD})
+
+    def token(self):
+        return self.client.cookies['csrftoken'].value
+
+    def post(self, url, data=None):
+        return self.client.post(url, data if data is not None else {}, format='json', HTTP_X_CSRFTOKEN=self.token())
+
+    def upload(self, content, name='me.png'):
+        file = SimpleUploadedFile(name, content)
+        return self.client.post(PHOTO, {'photo': file}, format='multipart', HTTP_X_CSRFTOKEN=self.token())
+
+    def test_get_without_profile_row(self):
+        for i, status_ in enumerate(['earned', 'earned', 'in_progress']):
+            cert = Certification.objects.create(code=f'C{i}', name=f'Cert {i}', provider='P', category='technical')
+            Enrolment.objects.create(user=self.student, certification=cert, status=status_)
+        r = self.client.get(PROFILE)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data['user']['email'], 'stu@tek-up.de')
+        self.assertEqual(r.data['studentId'], f'TU-{self.student.id:05d}')
+        self.assertEqual((r.data['phone'], r.data['address'], r.data['photo']), ('', '', None))
+        self.assertEqual(r.data['earnedCount'], 2)
+        self.assertEqual(r.data['memberSince'], self.student.date_joined.year)
+
+    def test_update_trims_and_saves(self):
+        r = self.post(PROFILE, {'phone': '  +216 70 250 000 ', 'address': ' Tunis '})
+        self.assertEqual((r.status_code, r.data['message']), (200, 'Profile saved.'))
+        r = self.client.get(PROFILE)
+        self.assertEqual((r.data['phone'], r.data['address']), ('+216 70 250 000', 'Tunis'))
+        self.post(PROFILE, {'phone': '   ', 'address': ''})
+        r = self.client.get(PROFILE)
+        self.assertEqual((r.data['phone'], r.data['address']), ('', ''))
+
+    def test_update_rejects_too_long(self):
+        r = self.post(PROFILE, {'phone': '1' * 51, 'address': ''})
+        self.assertEqual((r.status_code, r.data['detail']), (400, 'Phone number is too long (max 50 characters).'))
+        r = self.post(PROFILE, {'phone': '', 'address': 'a' * 256})
+        self.assertEqual((r.status_code, r.data['detail']), (400, 'Address is too long (max 255 characters).'))
+        self.assertEqual(self.post(PROFILE, {'phone': '1' * 50, 'address': 'a' * 255}).status_code, 200)
+
+    def test_update_rejects_non_object_body(self):
+        self.post(PROFILE, {'phone': '123', 'address': 'Tunis'})
+        r = self.post(PROFILE, ['phone'])
+        self.assertEqual((r.status_code, r.data['detail']), (400, 'Could not save your profile. Please try again.'))
+        self.assertEqual(self.client.get(PROFILE).data['phone'], '123')
+
+    def test_photo_upload_and_replace_deletes_old(self):
+        r = self.upload(PNG)
+        self.assertEqual((r.status_code, r.data['message']), (200, 'Photo updated.'))
+        self.student.refresh_from_db()
+        first = self.student.profile.photo.name
+        self.assertRegex(first, rf'^avatars/user_{self.student.id}_\d+_[0-9a-f]{{8}}\.png$')
+        self.assertTrue(default_storage.exists(first))
+        self.assertTrue(self.client.get(PROFILE).data['photo'].endswith(first))
+
+        self.upload(JPG, 'other.jpg')
+        self.student.refresh_from_db()
+        second = self.student.profile.photo.name
+        self.assertTrue(second.endswith('.jpg'))
+        self.assertFalse(default_storage.exists(first))
+
+        default_storage.delete(second)  # old file already gone: still no error
+        self.assertEqual(self.upload(PNG).status_code, 200)
+
+    def test_photo_rejects_gif_and_fake(self):
+        for content, name in [(GIF, 'me.gif'), (b'not an image at all', 'evil.png')]:
+            with self.subTest(name=name):
+                r = self.upload(content, name)
+                self.assertEqual((r.status_code, r.data['detail']), (400, 'Unsupported format. Use JPG, PNG or WEBP.'))
+
+    def test_photo_too_large(self):
+        exact = PNG + b'\x00' * (5 * 1024 * 1024 - len(PNG))
+        self.assertEqual(self.upload(exact).status_code, 200)
+        r = self.upload(exact + b'\x00')
+        self.assertEqual((r.status_code, r.data['detail']), (400, 'The file is too large (max 5 MB).'))
+
+    def test_photo_missing_file(self):
+        r = self.client.post(PHOTO, {}, format='multipart', HTTP_X_CSRFTOKEN=self.token())
+        self.assertEqual((r.status_code, r.data['detail']), (400, 'Upload failed. Please try again.'))
+
+    def test_only_students(self):
+        User.objects.create_superuser('boss@tek-up.de', PASSWORD)
+        self.post(LOGOUT)
+        for method, url in [('get', PROFILE), ('post', PROFILE), ('post', PHOTO)]:
+            with self.subTest(who='anonymous', url=url):
+                r = self.client.get(url) if method == 'get' else self.post(url, {})
+                self.assertEqual(r.status_code, 403)
+        self.post(LOGIN, {'email': 'boss@tek-up.de', 'password': PASSWORD})
+        for method, url in [('get', PROFILE), ('post', PROFILE), ('post', PHOTO)]:
+            with self.subTest(who='admin', url=url):
+                r = self.client.get(url) if method == 'get' else self.post(url, {})
+                self.assertEqual((r.status_code, r.data['detail']), (403, 'You do not have access to this page.'))

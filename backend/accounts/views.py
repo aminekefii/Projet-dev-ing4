@@ -1,5 +1,10 @@
+import secrets
+import time
+
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.models import Group
+from django.core.files.storage import default_storage
+from django.core.files.uploadedfile import UploadedFile
 from django.db import transaction
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
@@ -8,7 +13,12 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import STUDENT
+from config.uploads import detect_type
+from contact.views import error, text
+from courses.models import Enrolment
+from courses.views import IsStudent
+
+from .models import STUDENT, Profile
 from .serializers import LoginSerializer, RegisterSerializer, UserSerializer
 
 
@@ -97,3 +107,69 @@ class MeView(APIView):
 
     def get(self, request):
         return Response(UserSerializer(request.user).data)
+
+
+# ---------- Profile (students) ----------
+
+PHOTO_MAX_BYTES = 5 * 1024 * 1024  # 5 MB, as v1
+PHOTO_TYPES = ('jpg', 'png', 'webp')
+
+
+def profile_json(user, profile):
+    """Same shape as ProfileView in frontend/src/api/profile.ts."""
+    return {
+        'user': UserSerializer(user).data,
+        'studentId': f'TU-{user.id:05d}',
+        'phone': profile.phone,
+        'address': profile.address,
+        'photo': profile.photo.url if profile.photo else None,
+        'earnedCount': Enrolment.objects.filter(user=user, status='earned').count(),
+        'memberSince': user.date_joined.year,
+    }
+
+
+class ProfileView(APIView):
+    """GET /api/auth/profile/ : the student's profile. POST : save phone and address."""
+
+    permission_classes = [IsStudent]
+
+    def get(self, request):
+        profile, _ = Profile.objects.get_or_create(user=request.user)
+        return Response(profile_json(request.user, profile))
+
+    def post(self, request):
+        if not isinstance(request.data, dict):
+            return error('Could not save your profile. Please try again.')
+        phone, address = text(request.data, 'phone'), text(request.data, 'address')
+        if len(phone) > 50:
+            return error('Phone number is too long (max 50 characters).')
+        if len(address) > 255:
+            return error('Address is too long (max 255 characters).')
+        profile, _ = Profile.objects.get_or_create(user=request.user)
+        profile.phone, profile.address = phone, address
+        profile.save()
+        return Response({'message': 'Profile saved.'})
+
+
+class ProfilePhotoView(APIView):
+    """POST /api/auth/profile/photo/ (field "photo") : replaces the profile photo."""
+
+    permission_classes = [IsStudent]
+
+    def post(self, request):
+        file = request.FILES.get('photo')
+        if not isinstance(file, UploadedFile):
+            return error('Upload failed. Please try again.')
+        if file.size > PHOTO_MAX_BYTES:
+            return error('The file is too large (max 5 MB).')
+        ext = detect_type(file.read(12))
+        file.seek(0)
+        if ext not in PHOTO_TYPES:
+            return error('Unsupported format. Use JPG, PNG or WEBP.')
+
+        profile, _ = Profile.objects.get_or_create(user=request.user)
+        old = profile.photo.name
+        profile.photo.save(f'user_{request.user.id}_{int(time.time())}_{secrets.token_hex(4)}.{ext}', file, save=True)
+        if old:
+            default_storage.delete(old)  # no error if it is already gone
+        return Response({'message': 'Photo updated.'})
