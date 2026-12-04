@@ -41,6 +41,7 @@ INSTALLED_APPS = [
     'accounts',
     'courses',
     'contact',
+    'news',
 ]
 
 AUTH_USER_MODEL = 'accounts.User'
@@ -144,3 +145,9 @@ MAILERS = {
 # Served by Django in dev; behind Nginx set COURSE_MEDIA_ACCEL = True (X-Accel-Redirect).
 COURSE_MEDIA_ROOT = BASE_DIR / 'media' / 'courses'
 COURSE_MEDIA_ACCEL = False
+
+# Public uploads (news images): saved through Django's storage, served at /media/.
+# Must stay outside COURSE_MEDIA_ROOT, otherwise the protected videos would become public.
+# Local folder for now; SeaweedFS / S3 later is a STORAGES setting, no code change.
+MEDIA_ROOT = BASE_DIR / 'media' / 'public'
+MEDIA_URL = '/media/'
