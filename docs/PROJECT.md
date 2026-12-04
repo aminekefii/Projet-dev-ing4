@@ -68,6 +68,13 @@ Project_v2/
    - **Open for enrolment** (difference with v1): v1 opened "the first 3 certifications in catalog order". v2 stores a `featured` checkbox per certification instead (PCEP, PCAP and AWS-CLF by default, the same 3), so an admin can open or close one in the Django admin. An unknown certification gets the same "not currently open" message as in v1.
    - The other pages (dashboard, vouchers, white test, profile) still read the mock data; enrolments are copied there from Django until they move too.
    - Automated tests: `python manage.py test courses` (12 tests).
+8. **Contact messages connected to Django** (contact app, 2026-12-04)
+   - New `contact` app (Django already has a built-in app called `messages`, so the name differs; the URLs are still `/api/messages/`). Model `ContactMessage`, same columns as v1's `contact_messages`, visible in the Django admin.
+   - The contact form (Home and Contact pages) and the admin inbox (list, open, mark unread, delete) now call Django. Same rules as v1: a signed-in student's name and email come from their account, opening a message marks it read.
+   - The public form is open to visitors but still checks the CSRF token (Django REST framework skips that check for visitors by default, so the app forces it).
+   - The admin dashboard's "unread messages" number comes from Django; its other numbers still come from the mock until stats moves.
+   - `python manage.py seed_messages` creates the demo message (Sarra Ben Ali).
+   - Automated tests: `python manage.py test contact` (10 tests).
 
 ## Auth API
 
@@ -97,6 +104,16 @@ Passwords follow Django's rules: at least 8 characters, not too common, not all 
 | GET | `/api/courses/videos/<id>/stream/` | The video file, enrolled students only |
 | GET | `/api/courses/videos/<id>/subtitles/` | The .vtt subtitles, enrolled students only |
 
+## Messages API
+
+| Method | URL | Who | What it does |
+|---|---|---|---|
+| POST | `/api/messages/` | anyone | Body `name, surname, email, message`. Saves the message (201). Empty field or bad email → 400 |
+| GET | `/api/messages/?filter=all\|unread\|read` | admin | `{rows, counts}`, newest first |
+| GET | `/api/messages/<id>/` | admin | The message, now marked read. Unknown → 404 |
+| POST | `/api/messages/<id>/mark-unread/` | admin | Marks it unread (204) |
+| POST | `/api/messages/<id>/delete/` | admin | Deletes it (204) |
+
 ## How to run
 
 **Frontend**
@@ -117,6 +134,7 @@ pip install -r requirements.txt        # first time only
 python manage.py migrate               # create / update the database
 python manage.py seed_demo_users       # first time: demo accounts from frontend/README.md
 python manage.py seed_courses          # then: certifications, courses, demo enrolments
+python manage.py seed_messages         # demo contact message
 python manage.py createsuperuser       # optional: your own admin account
 python manage.py runserver             # http://127.0.0.1:8000  (admin panel: /admin/)
 python manage.py test                  # run the tests
@@ -124,5 +142,5 @@ python manage.py test                  # run the tests
 
 ## Next steps
 
-- Move the other features from the mock API to Django, one by one.
+- Move the other features from the mock API to Django, one by one. Still on the mock: news, profile, white test and vouchers (teammate branch `feature/t3-exams-vouchers`), stats (last, once everything else is on Django).
 - Switch to PostgreSQL and add the backend to `docker-compose.yml` (until then, the Docker production build at :8088 can't sign in: it has no backend behind `/api`).

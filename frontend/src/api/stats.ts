@@ -1,4 +1,5 @@
 import { db } from './db'
+import { list as listMessages } from './messages'
 import { delay, requireRole } from './util'
 
 export interface StudentDashboard { displayName: string; email: string; earned: number; inProgress: number; examReady: number }
@@ -26,7 +27,8 @@ export async function adminDashboard(): Promise<AdminDashboard> {
     pendingVouchers: t.voucherRequests.filter(v => v.status === 'pending').length,
     students: t.users.filter(u => u.role === 'student').length,
     enrolments: t.userCertifications.length,
-    unreadMessages: t.contactMessages.filter(m => m.status === 'unread').length,
+    // Messages live in Django now; the other counts move when stats does.
+    unreadMessages: (await listMessages('unread')).counts.unread,
   }
 }
 
