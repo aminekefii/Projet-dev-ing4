@@ -40,6 +40,7 @@ INSTALLED_APPS = [
     'rest_framework',
     'accounts',
     'courses',
+    'contact',
 ]
 
 AUTH_USER_MODEL = 'accounts.User'
