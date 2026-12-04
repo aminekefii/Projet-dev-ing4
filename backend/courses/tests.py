@@ -87,7 +87,11 @@ class CoursesTests(APITestCase):
         self.assertEqual(self.post(url, {'password': 'wrong'}).data['detail'], 'Wrong password. Enrolment cancelled.')
         r = self.post(f'/api/certifications/{self.closed.id}/enroll/', {'password': PASSWORD})
         self.assertEqual(r.data['detail'], 'That certification is not currently open for enrolment.')
-        self.assertEqual(self.post('/api/certifications/999/enroll/', {'password': PASSWORD}).status_code, 400)
+        # Same order as v1: the "open for enrolment" check comes first, so an unknown id gets that message
+        # (even before the password is checked).
+        r = self.post('/api/certifications/999/enroll/', {'password': ''})
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.data['detail'], 'That certification is not currently open for enrolment.')
         self.assertFalse(Enrolment.objects.exists())
 
     # --- mes certifications ---

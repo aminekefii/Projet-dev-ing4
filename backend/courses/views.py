@@ -93,9 +93,8 @@ class EnrollView(APIView):
 
     def post(self, request, cert_id):
         cert = Certification.objects.filter(pk=cert_id).first()
-        if cert is None:
-            return error('That certification could not be found.')
-        if not cert.featured:
+        # v1 checks "is it in the open list?" first, so an unknown id gets the same message.
+        if cert is None or not cert.featured:
             return error('That certification is not currently open for enrolment.')
         password = request.data.get('password') or ''
         if password == '':
@@ -195,8 +194,9 @@ class CourseView(APIView):
 class MarkWatchedView(APIView):
     """POST /api/courses/videos/<id>/watched/ avec {position, duration} en secondes.
 
-    Le serveur vérifie lui-même la règle des 90 % : on ne peut plus valider une vidéo
-    juste en appelant l'API sans l'avoir regardée (la v1 le permettait).
+    Le serveur vérifie la règle des 90 % avec la durée enregistrée en base, mais la
+    position vient du navigateur : un étudiant qui envoie une fausse position peut
+    encore tricher. C'est une protection contre les erreurs, pas contre la fraude.
     """
 
     permission_classes = [IsStudent]

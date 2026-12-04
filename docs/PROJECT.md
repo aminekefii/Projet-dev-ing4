@@ -64,7 +64,8 @@ Project_v2/
    - `python manage.py seed_courses` creates the 40 certifications, the PCEP / PCAP courses and the demo enrolments (user1: 2 PCAP videos watched, user2: all of them).
    - Catalog, enrolment, "My certifications", cancel and the course player now call the Django API.
    - **Protected videos**: video and subtitle files go through Django, which checks the enrolment. Files live in `backend/media/courses/<media path>/<section folder>/` (kept out of Git). Behind Nginx, set `COURSE_MEDIA_ACCEL = True` so Nginx sends the file (X-Accel-Redirect, location `/protected-media/` marked `internal`).
-   - **Honest progress**: the player sends the playback position and Django checks the 90 % rule itself, using the duration stored in the database.
+   - **Progress at 90 %**: the player sends the playback position and Django checks the 90 % rule itself, using the duration stored in the database. The position still comes from the browser, so a student who sends a fake position can cheat: it stops mistakes, not fraud.
+   - **Open for enrolment** (difference with v1): v1 opened "the first 3 certifications in catalog order". v2 stores a `featured` checkbox per certification instead (PCEP, PCAP and AWS-CLF by default, the same 3), so an admin can open or close one in the Django admin. An unknown certification gets the same "not currently open" message as in v1.
    - The other pages (dashboard, vouchers, white test, profile) still read the mock data; enrolments are copied there from Django until they move too.
    - Automated tests: `python manage.py test courses` (12 tests).
 
