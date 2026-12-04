@@ -10,7 +10,27 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
+import os
 from pathlib import Path
+
+from django.core.exceptions import ImproperlyConfigured
+
+
+def env_bool(name, default):
+    """'true', '1', 'yes', 'on' (any case) are true; anything else set is false."""
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    return value.strip().lower() in ('true', '1', 'yes', 'on')
+
+
+def env_list(name, default):
+    """Comma-separated list, blanks dropped."""
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    return [item.strip() for item in value.split(',') if item.strip()]
+
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -19,13 +39,18 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure--32oc2a3c1z#8wnhwnrks4i5o4j6@&(gitx#a!c$x-)w!a2ofs'
+# Every setting below reads an environment variable (Docker: .env, see .env.example).
+# Without any, the defaults are the local dev setup: DEBUG on, SQLite, dev secret key.
+DEBUG = env_bool('DJANGO_DEBUG', True)
 
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY')
+if not SECRET_KEY:
+    if not DEBUG:
+        raise ImproperlyConfigured('Set DJANGO_SECRET_KEY when DJANGO_DEBUG is false.')
+    SECRET_KEY = 'django-insecure--32oc2a3c1z#8wnhwnrks4i5o4j6@&(gitx#a!c$x-)w!a2ofs'  # dev only
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = env_list('DJANGO_ALLOWED_HOSTS', [])
+CSRF_TRUSTED_ORIGINS = env_list('DJANGO_CSRF_TRUSTED_ORIGINS', [])
 
 
 # Application definition
@@ -86,12 +111,25 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+# PostgreSQL when POSTGRES_HOST is set (Docker), SQLite otherwise (local dev).
+if os.environ.get('POSTGRES_HOST'):
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.postgresql',
+            'HOST': os.environ['POSTGRES_HOST'],
+            'PORT': os.environ.get('POSTGRES_PORT', '5432'),
+            'NAME': os.environ.get('POSTGRES_DB', 'tekup'),
+            'USER': os.environ.get('POSTGRES_USER', 'tekup'),
+            'PASSWORD': os.environ.get('POSTGRES_PASSWORD', ''),
+        }
     }
-}
+else:
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': BASE_DIR / 'db.sqlite3',
+        }
+    }
 
 
 # Password validation
@@ -129,6 +167,7 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
 
 STATIC_URL = 'static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'  # collectstatic (Docker); Nginx serves /static/
 
 
 # Email
@@ -143,11 +182,11 @@ MAILERS = {
 
 # Course videos (protected): backend/media/courses/<media_path>/<section folder>/<file>
 # Served by Django in dev; behind Nginx set COURSE_MEDIA_ACCEL = True (X-Accel-Redirect).
-COURSE_MEDIA_ROOT = BASE_DIR / 'media' / 'courses'
-COURSE_MEDIA_ACCEL = False
+COURSE_MEDIA_ROOT = Path(os.environ.get('DJANGO_COURSE_MEDIA_ROOT', BASE_DIR / 'media' / 'courses'))
+COURSE_MEDIA_ACCEL = env_bool('COURSE_MEDIA_ACCEL', False)
 
 # Public uploads (news images): saved through Django's storage, served at /media/.
 # Must stay outside COURSE_MEDIA_ROOT, otherwise the protected videos would become public.
 # Local folder for now; SeaweedFS / S3 later is a STORAGES setting, no code change.
-MEDIA_ROOT = BASE_DIR / 'media' / 'public'
+MEDIA_ROOT = Path(os.environ.get('DJANGO_MEDIA_ROOT', BASE_DIR / 'media' / 'public'))
 MEDIA_URL = '/media/'
