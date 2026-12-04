@@ -39,6 +39,15 @@ class SecretKeyTests(SimpleTestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('DJANGO_SECRET_KEY', result.stderr)
 
+    def test_debug_off_with_example_secret_key_refuses_to_start(self):
+        # The value shipped in .env.example is public: signing with it would let anyone forge sessions.
+        result = self.run_check(
+            DJANGO_DEBUG='false', DJANGO_ALLOWED_HOSTS='localhost',
+            DJANGO_SECRET_KEY='change-me-to-a-long-random-string',
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('DJANGO_SECRET_KEY', result.stderr)
+
     def test_debug_off_with_secret_key_starts(self):
         result = self.run_check(DJANGO_DEBUG='false', DJANGO_ALLOWED_HOSTS='localhost', DJANGO_SECRET_KEY='x' * 50)
         self.assertEqual(result.returncode, 0, result.stderr)

@@ -44,9 +44,10 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 DEBUG = env_bool('DJANGO_DEBUG', True)
 
 SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY')
+if not DEBUG and (not SECRET_KEY or SECRET_KEY.startswith('change-me')):
+    # 'change-me...' is the public value from .env.example.
+    raise ImproperlyConfigured('Set DJANGO_SECRET_KEY to a long random value when DJANGO_DEBUG is false.')
 if not SECRET_KEY:
-    if not DEBUG:
-        raise ImproperlyConfigured('Set DJANGO_SECRET_KEY when DJANGO_DEBUG is false.')
     SECRET_KEY = 'django-insecure--32oc2a3c1z#8wnhwnrks4i5o4j6@&(gitx#a!c$x-)w!a2ofs'  # dev only
 
 ALLOWED_HOSTS = env_list('DJANGO_ALLOWED_HOSTS', [])
