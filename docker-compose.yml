@@ -1,21 +1,55 @@
 # TEK-UP Certified Students v2
 #
-#   docker compose up --build              -> production build on http://localhost:8088 (override with WEB_PORT)
-#   docker compose --profile dev up dev    -> Vite dev server on http://localhost:5173
+#   cp .env.example .env                    -> once, then edit the secrets
+#   docker compose up --build -d            -> full app on http://localhost:8088 (override with WEB_PORT)
+#   docker compose --profile dev up dev     -> Vite dev server on http://localhost:5173 (Django on the host)
 #
-# Backend (Django + DRF), PostgreSQL and Mailpit will be added here later;
-# see architecture-notes.txt.
+# web (Nginx: React build + entry point) -> backend (Django/gunicorn) -> db (PostgreSQL).
+# Course videos: put them in backend/media/courses/ on the host (mounted read-only).
 
 services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-tekup}
+      POSTGRES_USER: ${POSTGRES_USER:-tekup}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    env_file: .env
+    environment:
+      POSTGRES_HOST: db
+      COURSE_MEDIA_ACCEL: "true"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - static:/app/staticfiles
+      - media:/app/media/public
+      - ./backend/media/courses:/app/media/courses:ro
+    restart: unless-stopped
+
   web:
     build:
       context: ./frontend
       target: prod
     ports:
       - "${WEB_PORT:-8088}:80"
+    depends_on:
+      - backend
     volumes:
-      # Course videos stay on the host (not baked into the image).
-      - ./frontend/public/media:/usr/share/nginx/html/media:ro
+      - static:/srv/static:ro
+      - media:/srv/media:ro
+      - ./backend/media/courses:/srv/courses:ro
     restart: unless-stopped
 
   dev:
@@ -34,3 +68,8 @@ services:
       - ./frontend:/app
       # Keep the container's Linux node_modules, not the host's.
       - /app/node_modules
+
+volumes:
+  pgdata:
+  static:
+  media:

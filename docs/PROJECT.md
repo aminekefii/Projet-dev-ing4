@@ -33,7 +33,8 @@ Project_v2/
 │   ├── manage.py
 │   └── requirements.txt
 ├── docs/                this file + design specs and plans
-└── docker-compose.yml   runs the frontend (backend to be added)
+├── .env.example         Docker settings to copy to .env
+└── docker-compose.yml   full app: Nginx + Django + PostgreSQL
 ```
 
 ## Steps done
@@ -81,6 +82,14 @@ Project_v2/
    - The 8 demo photos moved from `frontend/public/assets/images/news/` to `backend/news/seed_images/`; `python manage.py seed_news` uploads them into the storage (running it twice adds nothing).
    - Automated tests: `python manage.py test news` (10 tests).
 
+10. **Whole app in Docker** (2026-12-04)
+    - `docker compose up --build -d` runs three containers: **web** (Nginx: React build, single entry point on :8088), **backend** (Django with gunicorn, not reachable from outside) and **db** (PostgreSQL 17, data in the `pgdata` volume).
+    - Nginx forwards `/api/` and `/django-admin/` to Django, serves the admin's CSS from `/static/` and news images from `/media/` (shared volumes), and sends course videos through the internal `/protected-media/` location once Django has checked the enrolment (X-Accel-Redirect, so seeking works).
+    - The Django admin moved from `/admin/` to `/django-admin/` (local dev too): `/admin/...` are the React admin pages.
+    - Settings come from environment variables (`.env`, see `.env.example`); with no `.env`, local dev is unchanged (SQLite, DEBUG on). With `DJANGO_DEBUG=false`, Django refuses to start without `DJANGO_SECRET_KEY`.
+    - On every start the backend waits for PostgreSQL, applies migrations, collects static files and, when `DJANGO_SEED_DEMO=true`, runs the four seed commands (they never create duplicates).
+    - Tests also pass on PostgreSQL: `docker compose run --rm -e DJANGO_SEED_DEMO=false backend python manage.py test`.
+
 ### File storage
 
 Uploaded files go through Django's storage layer, so the code is the same wherever the files live:
@@ -88,10 +97,11 @@ Uploaded files go through Django's storage layer, so the code is the same wherev
 | Where | Storage |
 |---|---|
 | Development | local folder `backend/media/public/` (kept out of Git), served by Django at `/media/` (the Vite dev server forwards `/media` too) |
-| Docker (project validation, next step) | SeaweedFS, an S3-compatible storage container |
+| Docker (now) | the `media` volume, written by Django and served by Nginx at `/media/` |
+| Docker (next step) | SeaweedFS, an S3-compatible storage container |
 | Real deployment | a hosted S3 service (AWS S3, Cloudflare R2, …): only the settings change |
 
-Course videos stay in `backend/media/courses/`, **outside** `MEDIA_ROOT`, so they are never public: Django checks the enrolment first.
+Course videos stay in `backend/media/courses/` (mounted read-only into the containers under Docker), **outside** `MEDIA_ROOT`, so they are never public: Django checks the enrolment first.
 MinIO was considered but its free edition is no longer maintained (GitHub repository archived in April 2026, official Docker image removed), so SeaweedFS was chosen instead.
 
 ## Auth API
@@ -163,11 +173,29 @@ python manage.py seed_courses          # then: certifications, courses, demo enr
 python manage.py seed_messages         # demo contact message
 python manage.py seed_news             # demo news photos
 python manage.py createsuperuser       # optional: your own admin account
-python manage.py runserver             # http://127.0.0.1:8000  (admin panel: /admin/)
+python manage.py runserver             # http://127.0.0.1:8000  (admin panel: /django-admin/)
 python manage.py test                  # run the tests
 ```
+
+**Docker (whole app)**
+
+```
+copy .env.example .env                 # first time: then change DJANGO_SECRET_KEY and POSTGRES_PASSWORD
+docker compose up --build -d           # http://localhost:8088  (Django admin: /django-admin/)
+docker compose logs -f backend         # see migrations, seeding, requests
+docker compose down                    # stop (add -v to also delete the database and uploaded images)
+```
+
+| Variable | Used for |
+|---|---|
+| `DJANGO_SECRET_KEY` | required when `DJANGO_DEBUG=false` |
+| `DJANGO_DEBUG` | `false` under Docker (default `true` locally) |
+| `DJANGO_ALLOWED_HOSTS`, `DJANGO_CSRF_TRUSTED_ORIGINS` | comma-separated; the address people open (`localhost:8088`) |
+| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | database created by the `db` container (`POSTGRES_HOST` is set by compose) |
+| `DJANGO_SEED_DEMO` | `true`: create the demo accounts and data on start |
+| `WEB_PORT` | host port of the app (default 8088) |
 
 ## Next steps
 
 - Move the other features from the mock API to Django, one by one. Still on the mock: profile, white test and vouchers (teammate branch `feature/t3-exams-vouchers`), stats (last, once everything else is on Django).
-- Switch to PostgreSQL and add the backend, Nginx and SeaweedFS (S3 storage for news images and course videos) to `docker-compose.yml` (until then, the Docker production build at :8088 can't sign in: it has no backend behind `/api`).
+- Add SeaweedFS to `docker-compose.yml` and move news images and course videos to S3 storage.

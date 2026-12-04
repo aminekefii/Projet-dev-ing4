@@ -170,10 +170,11 @@ class CoursesTests(APITestCase):
             r = self.client.get(url)
             self.assertEqual(r.status_code, 200)
             self.assertEqual(b''.join(r.streaming_content), b'fake video')
-            r.close()  # libère le fichier (sinon Windows refuse de le supprimer à la fin)
+            # Lire streaming_content jusqu'au bout ferme le fichier (Windows peut alors le supprimer).
+            # Pas r.close() : il envoie request_finished, qui ferme la connexion à la base (PostgreSQL).
             r = self.client.get(f'/api/courses/videos/{self.v1.id}/subtitles/')
             self.assertEqual(r['Content-Type'], 'text/vtt')
-            r.close()
+            b''.join(r.streaming_content)  # ferme le fichier, voir plus haut
             self.assertEqual(self.client.get(f'/api/courses/videos/{self.v2.id}/stream/').status_code, 404)
             self.client.logout()
             self.assertEqual(self.client.get(url).status_code, 403)

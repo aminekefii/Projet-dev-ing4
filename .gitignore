@@ -1,2 +1,5 @@
 # Local checkpoint archives (large; kept on disk only).
 checkpoint_*.zip
+
+# Docker secrets (copy .env.example to .env)
+.env
