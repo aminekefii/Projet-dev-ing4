@@ -1,5 +1,6 @@
 import itertools
 from datetime import timedelta
+from unittest import mock
 
 from django.contrib.auth.models import Group
 from django.db import IntegrityError, transaction
@@ -284,6 +285,14 @@ class WhiteTestApiTests(APITestCase):
         self.assertEqual(self.post('answer/', {'choice': 'A'}).data, {'status': 'submitted'})
         self.assertEqual(list(attempt.items.values_list('answer', flat=True)), before)
 
+    def test_answer_non_object_body(self):
+        attempt = self.start()
+        token = self.client.cookies['csrftoken'].value
+        for body in ([], 'A'):
+            r = self.client.post(self.url('answer/'), body, format='json', HTTP_X_CSRFTOKEN=token)
+            self.assertEqual((r.status_code, r.data['detail']), (400, 'Please select an answer to continue.'))
+        self.assertEqual(attempt.items.exclude(answer='').count(), 0)
+
     def test_answer_without_attempt(self):
         r = self.post('answer/', {'choice': 'A'})
         self.assertEqual((r.status_code, r.data['detail']), (404, 'No white test in progress.'))
@@ -311,7 +320,6 @@ class WhiteTestApiTests(APITestCase):
 
     def test_start_when_other_request_already_started(self):
         # Deux démarrages simultanés : celui qui perd la course reçoit aussi 200.
-        from unittest import mock
         self.start()
         with mock.patch('whitetest.views.services.draw_attempt', side_effect=IntegrityError):
             r = self.post('start/')

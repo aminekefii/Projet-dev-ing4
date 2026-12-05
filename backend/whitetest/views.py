@@ -68,8 +68,9 @@ class StartView(WhiteTestView):
             with transaction.atomic():
                 services.draw_attempt(request.user, self.cert)
         except IntegrityError:
-            # Un autre démarrage simultané a déjà ouvert la tentative : rien à faire de plus.
-            pass
+            # Seule la course « un autre démarrage a déjà ouvert la tentative » est avalée.
+            if not Attempt.objects.filter(user=request.user, certification=self.cert, submitted_at__isnull=True).exists():
+                raise
         return Response({})
 
 
@@ -100,7 +101,8 @@ class AnswerView(WhiteTestView):
         denied = self.check(request)
         if denied:
             return denied
-        choice = request.data.get('choice')
+        # Un corps JSON qui n'est pas un objet (liste, texte) équivaut à aucun choix.
+        choice = request.data.get('choice') if isinstance(request.data, dict) else None
         # Le verrou empêche un double clic d'enregistrer deux réponses ou de sauter une question.
         with transaction.atomic():
             attempt = (Attempt.objects.select_for_update()
