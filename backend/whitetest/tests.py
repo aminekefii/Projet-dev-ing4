@@ -99,13 +99,23 @@ class ServicesTests(TestCase):
         self.assertEqual(attempt.correct_count, 3)
         self.assertIs(attempt.passed, False)
 
-    def test_remaining_seconds_floors(self):
+    def test_remaining_seconds_rounds_up(self):
         add_questions(self.cert, 5)
         attempt = services.draw_attempt(self.user, self.cert)
         backdate(attempt, 100.5)
         now = attempt.started_at + timedelta(seconds=100.5)
-        self.assertEqual(services.remaining_seconds(attempt, now), 499)
+        self.assertEqual(services.remaining_seconds(attempt, now), 500)
         self.assertEqual(services.remaining_seconds(attempt, attempt.started_at + timedelta(seconds=9999)), 0)
+
+    def test_finish_only_writes_its_own_fields(self):
+        add_questions(self.cert, 5)
+        attempt = services.draw_attempt(self.user, self.cert)
+        stale = Attempt.objects.get(pk=attempt.pk)
+        Attempt.objects.filter(pk=attempt.pk).update(current_index=3)
+        services.finish(stale, timezone.now())
+        got = Attempt.objects.get(pk=attempt.pk)
+        self.assertEqual(got.current_index, 3)  # un save() complet l'aurait remis à 0
+        self.assertIsNotNone(got.submitted_at)
 
     def test_has_passed_closes_expired_attempt(self):
         add_questions(self.cert, 5)
@@ -172,7 +182,7 @@ class WhiteTestApiTests(APITestCase):
         """Répond juste à la question affichée ; renvoie la réponse du serveur."""
         index = self.client.get(self.url('current/')).data['index']
         letter = attempt.items.get(position=index).correct
-        return self.post('answer/', {'choice': letter})
+        return self.post('answer/', {'choice': letter, 'index': index})
 
     # --- intro and access ---
 
@@ -199,7 +209,7 @@ class WhiteTestApiTests(APITestCase):
     def calls(self, cert=None):
         return [
             self.client.get(self.url('', cert)), self.post('start/', cert=cert), self.client.get(self.url('current/', cert)),
-            self.post('answer/', {'choice': 'A'}, cert=cert), self.client.get(self.url('result/', cert)),
+            self.post('answer/', {'choice': 'A', 'index': 0}, cert=cert), self.client.get(self.url('result/', cert)),
         ]
 
     def test_every_endpoint_checks_unlock(self):
@@ -254,7 +264,7 @@ class WhiteTestApiTests(APITestCase):
     def test_answer_rejects_bad_choice(self):
         attempt = self.start()
         for bad in (None, 'E', 'a'):
-            r = self.post('answer/', {'choice': bad})
+            r = self.post('answer/', {'choice': bad, 'index': 0})
             self.assertEqual((r.status_code, r.data['detail']), (400, 'Please select an answer to continue.'))
         self.assertEqual(self.post('answer/', {}).status_code, 400)
         attempt.refresh_from_db()
@@ -263,8 +273,8 @@ class WhiteTestApiTests(APITestCase):
 
     def test_current_resumes_same_question(self):
         attempt = self.start()
-        self.post('answer/', {'choice': 'A'})
-        self.post('answer/', {'choice': 'C'})
+        self.post('answer/', {'choice': 'A', 'index': 0})
+        self.post('answer/', {'choice': 'C', 'index': 1})
         r = self.client.get(self.url('current/'))
         self.assertEqual((r.data['index'], r.data['selected']), (2, None))
         self.assertEqual(list(attempt.items.values_list('answer', flat=True)), ['A', 'C', '', '', ''])
@@ -275,7 +285,7 @@ class WhiteTestApiTests(APITestCase):
         self.assertEqual(self.client.get(self.url('current/')).data, {'status': 'submitted'})
         attempt = self.start()
         backdate(attempt, 601)
-        self.assertEqual(self.post('answer/', {'choice': 'A'}).data, {'status': 'submitted'})
+        self.assertEqual(self.post('answer/', {'choice': 'A', 'index': 0}).data, {'status': 'submitted'})
         self.assertEqual(attempt.items.exclude(answer='').count(), 0)
         self.assertIsNotNone(Attempt.objects.get(pk=attempt.pk).submitted_at)
 
@@ -284,8 +294,30 @@ class WhiteTestApiTests(APITestCase):
         for _ in range(5):
             self.answer_correct(attempt)
         before = list(attempt.items.values_list('answer', flat=True))
-        self.assertEqual(self.post('answer/', {'choice': 'A'}).data, {'status': 'submitted'})
+        self.assertEqual(self.post('answer/', {'choice': 'A', 'index': 0}).data, {'status': 'submitted'})
         self.assertEqual(list(attempt.items.values_list('answer', flat=True)), before)
+
+    def test_answer_stale_index_is_not_stored(self):
+        attempt = self.start()
+        self.assertEqual(self.post('answer/', {'choice': 'A', 'index': 0}).data, {'status': 'next'})
+        # Doublon (autre onglet, nouvel essai) : l'index vu est périmé, la question 2 reste intacte.
+        self.assertEqual(self.post('answer/', {'choice': 'C', 'index': 0}).data, {'status': 'next'})
+        attempt.refresh_from_db()
+        self.assertEqual(attempt.current_index, 1)
+        self.assertEqual(list(attempt.items.values_list('answer', flat=True)), ['A', '', '', '', ''])
+
+    def test_answer_requires_int_index(self):
+        attempt = self.start()
+        for body in ({'choice': 'A'}, {'choice': 'A', 'index': 'x'}, {'choice': 'A', 'index': None}, {'choice': 'A', 'index': True}):
+            r = self.post('answer/', body)
+            self.assertEqual((r.status_code, r.data['detail']), (400, 'Please select an answer to continue.'))
+        attempt.refresh_from_db()
+        self.assertEqual(attempt.current_index, 0)
+
+    def test_current_not_zero_remaining_before_deadline(self):
+        attempt = self.start()
+        backdate(attempt, 599.4)
+        self.assertEqual(self.client.get(self.url('current/')).data['remainingSeconds'], 1)
 
     def test_answer_non_object_body(self):
         attempt = self.start()
@@ -296,7 +328,7 @@ class WhiteTestApiTests(APITestCase):
         self.assertEqual(attempt.items.exclude(answer='').count(), 0)
 
     def test_answer_without_attempt(self):
-        r = self.post('answer/', {'choice': 'A'})
+        r = self.post('answer/', {'choice': 'A', 'index': 0})
         self.assertEqual((r.status_code, r.data['detail']), (404, 'No white test in progress.'))
 
     # --- starting again ---
@@ -315,7 +347,7 @@ class WhiteTestApiTests(APITestCase):
 
     def test_start_discards_attempt_in_time(self):
         self.start()
-        self.post('answer/', {'choice': 'A'})
+        self.post('answer/', {'choice': 'A', 'index': 0})
         self.start()
         self.assertEqual(Attempt.objects.count(), 1)
         self.assertEqual(self.client.get(self.url('current/')).data['index'], 0)

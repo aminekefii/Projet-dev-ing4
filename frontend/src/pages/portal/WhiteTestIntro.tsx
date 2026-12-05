@@ -56,7 +56,7 @@ export default function WhiteTestIntro() {
         <div className="row">
           <div className="col-lg-8 offset-lg-2">
             <div className="course-stage" style={{ textAlign: 'center' }}>
-              {!data.available ? (
+              {!data.available && !data.inProgress ? (
                 /* v1 crashed here for certifications without a question bank (spec §8). */
                 <Notice type="info" message="No white test available yet." />
               ) : (
@@ -74,11 +74,13 @@ export default function WhiteTestIntro() {
                         <span>Resume ({timeLeft} left)</span>
                         <span className="wt-btn-arrow" aria-hidden="true">→</span>
                       </button>
-                      <div style={{ marginTop: 12 }}>
-                        <button type="submit" className="wt-btn wt-btn--soft" disabled={busy}>
-                          <span>Start over</span>
-                        </button>
-                      </div>
+                      {data.available && (
+                        <div style={{ marginTop: 12 }}>
+                          <button type="submit" className="wt-btn wt-btn--soft" disabled={busy}>
+                            <span>Start over</span>
+                          </button>
+                        </div>
+                      )}
                     </form>
                   ) : (
                     <form onSubmit={onStart} style={{ marginTop: 16 }}>

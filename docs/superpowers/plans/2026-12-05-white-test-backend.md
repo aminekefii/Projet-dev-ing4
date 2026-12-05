@@ -23,7 +23,7 @@ Django; `WhiteTestIntro.tsx` gains Resume / Start over; white-test mock code rem
 - An expired open attempt is closed (`submitted_at = started_at + 600 s`, unanswered = wrong) before **any** endpoint
   or `has_passed` uses it. Start deletes only an open attempt still in time.
 - Past results read the copies on `AttemptItem`, never the live `Question`.
-- `remainingSeconds` = floor of seconds left.
+- `remainingSeconds` = ceiling of seconds left (rounded up, so the browser's auto-submit never fires before the server deadline).
 - JSON errors use `{detail}` (courses `error()` helper style); `cert_json` from `courses/views.py` for the certification.
 - Comments in the backend are in French, like the existing apps.
 
@@ -53,7 +53,7 @@ Django; `WhiteTestIntro.tsx` gains Resume / Start over; white-test mock code rem
   `AttemptItem.Meta.ordering = ['position']`; constants `QUESTION_COUNT`, `TIME_LIMIT_SECONDS`, `PASS_PCT`.
 - Produces, `whitetest/services.py`:
   - `deadline(attempt) -> datetime` (`started_at + 600 s`)
-  - `remaining_seconds(attempt, now=None) -> int` (floor, never below 0)
+  - `remaining_seconds(attempt, now=None) -> int` (ceil, never below 0)
   - `finish(attempt, submitted_at) -> Attempt` — counts `answer == correct`, sets `correct_count`, `passed`, `submitted_at`, saves
   - `close_if_expired(attempt, now=None) -> Attempt` — open and past deadline → `finish(attempt, deadline(attempt))`
   - `close_expired(user, certification) -> None` — applies `close_if_expired` to the open attempt if any
@@ -71,7 +71,7 @@ Django; `WhiteTestIntro.tsx` gains Resume / Start over; white-test mock code rem
   - `test_draw_deletes_open_attempt_in_time` — draw twice → 1 attempt in DB
   - `test_close_if_expired_scores_unanswered_as_wrong` — answer 4 correct, backdate 601 s → `correct_count == 4`,
     `passed is True`, `submitted_at == started_at + 600 s`; 3 correct → `passed is False` (60 %)
-  - `test_remaining_seconds_floors` — backdate 100.5 s → 499
+  - `test_remaining_seconds_rounds_up` — backdate 100.5 s → 500
   - `test_has_passed_closes_expired_attempt` — 4/5 answered, backdate 601 s, attempt still open in DB → `has_passed` True
   - `test_pass_is_permanent` — passed attempt then failed attempt → `has_passed` True
   - `test_one_open_attempt_constraint` — creating a second open attempt directly raises `IntegrityError`

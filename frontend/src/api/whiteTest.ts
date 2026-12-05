@@ -35,9 +35,10 @@ export async function current(certId: number): Promise<TakeView> {
   return request<TakeView>('GET', `/api/white-test/${certId}/current/`)
 }
 
-/** A timed-out answer is not stored (Django answers 'submitted'). No choice → 400. */
-export async function answer(certId: number, choice: Choice | null): Promise<'next' | 'submitted'> {
-  return (await request<{ status: 'next' | 'submitted' }>('POST', `/api/white-test/${certId}/answer/`, { choice })).status
+/** A timed-out answer is not stored (Django answers 'submitted'). `index` is the question the student saw: a stale
+ * one (duplicate POST) is ignored and answered 'next'. No choice or no index → 400. */
+export async function answer(certId: number, choice: Choice | null, index: number): Promise<'next' | 'submitted'> {
+  return (await request<{ status: 'next' | 'submitted' }>('POST', `/api/white-test/${certId}/answer/`, { choice, index })).status
 }
 
 export interface ResultItem { question: string; choices: Record<Choice, string>; userAnswer: Choice | null; correctAnswer: Choice; isCorrect: boolean }

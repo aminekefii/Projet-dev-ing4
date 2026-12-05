@@ -95,14 +95,15 @@ class CurrentView(WhiteTestView):
 
 
 class AnswerView(WhiteTestView):
-    """POST /api/white-test/<id>/answer/ avec {choice} : enregistre la réponse et passe à la suivante."""
+    """POST /api/white-test/<id>/answer/ avec {choice, index} : enregistre la réponse et passe à la suivante."""
 
     def post(self, request, cert_id):
         denied = self.check(request)
         if denied:
             return denied
         # Un corps JSON qui n'est pas un objet (liste, texte) équivaut à aucun choix.
-        choice = request.data.get('choice') if isinstance(request.data, dict) else None
+        body = request.data if isinstance(request.data, dict) else {}
+        choice, index = body.get('choice'), body.get('index')
         # Le verrou empêche un double clic d'enregistrer deux réponses ou de sauter une question.
         with transaction.atomic():
             attempt = (Attempt.objects.select_for_update()
@@ -112,8 +113,11 @@ class AnswerView(WhiteTestView):
             services.close_if_expired(attempt)
             if attempt.submitted_at is not None:
                 return Response({'status': 'submitted'})
-            if choice not in CHOICES:
+            if choice not in CHOICES or not isinstance(index, int) or isinstance(index, bool):
                 return error('Please select an answer to continue.')
+            # Doublon (autre onglet, nouvel essai) : la question vue n'est plus la courante, on ne stocke rien.
+            if index != attempt.current_index:
+                return Response({'status': 'next'})
             item = attempt.items.get(position=attempt.current_index)
             item.answer = choice
             item.save()

@@ -34,12 +34,21 @@ function QuestionForm({ certId, view, onNext }: { certId: number; view: Question
   const { busy, run } = useBusy()
   const isLast = view.index === view.total - 1
 
-  const submit = (choice: Choice | null) => run(async () => {
+  const submit = (choice: Choice | null, expired = false) => run(async () => {
     try {
-      const r = await whiteTest.answer(certId, choice)
+      const r = await whiteTest.answer(certId, choice, view.index)
       if (r === 'submitted') navigate(`/white-test/${certId}/result`, { replace: true })
       else onNext()
     } catch (err) {
+      if (expired) {
+        // Safety net: if the server already closed the test, go to the result instead of leaving an error at 00:00.
+        try {
+          if ((await whiteTest.current(certId)).status === 'submitted') {
+            navigate(`/white-test/${certId}/result`, { replace: true })
+            return
+          }
+        } catch { /* fall through to the error below */ }
+      }
       setPostError(err instanceof Error ? err.message : 'Please select an answer to continue.')
     }
   })
@@ -55,7 +64,7 @@ function QuestionForm({ certId, view, onNext }: { certId: number; view: Question
         <div className="wt-header">
           <span className="wt-counter">Question {view.index + 1} / {view.total}</span>
           {/* Remaining time comes from the server's startedAt, so a reload keeps counting down. */}
-          <Countdown seconds={view.remainingSeconds} onExpire={() => void submit(selected)} />
+          <Countdown seconds={view.remainingSeconds} onExpire={() => void submit(selected, true)} />
         </div>
 
         {postError && <div className="form-notice is-error" style={{ marginBottom: 12 }}>{postError}</div>}

@@ -95,14 +95,14 @@ All under `/api/white-test/<cert_id>/`. JSON shapes match the types already expo
 | `GET …/` | intro | `{certification (cert_json), questionCount: 5, available, inProgress: null \| {remainingSeconds}}` — `inProgress` set when an attempt is open and in time |
 | `POST …/start/` | discard any open attempt, draw 5, start the clock | 200 `{}`; 400 "No white test available yet." if not available |
 | `GET …/current/` | the question to answer now | `TakeView` (see note): `{status:'none'}`, `{status:'submitted'}`, or `{status:'question', index, total, question, choices:{A,B,C,D}, selected, remainingSeconds}` |
-| `POST …/answer/` `{choice}` | store the answer, move on; last one submits | `{status:'next'\|'submitted'}` (`'submitted'` also when the latest attempt is already finished, as the mock); 404 "No white test in progress." if no attempt; 400 "Please select an answer to continue." if `choice` is not A–D (checked after expiry) |
+| `POST …/answer/` `{choice, index}` | store the answer, move on; last one submits | `{status:'next'\|'submitted'}` (`'submitted'` also when the latest attempt is already finished, as the mock); 404 "No white test in progress." if no attempt; 400 "Please select an answer to continue." if `choice` is not A–D or `index` is missing/not an int (checked after expiry); an `index` different from the current question (duplicate POST) stores nothing and returns `'next'` |
 | `GET …/result/` | the latest attempt, if submitted (or just expired) | `ResultView`: `{certification, correct, total, pct, passed, items:[{question, choices, userAnswer, correctAnswer, isCorrect}]}`; 404 if the latest attempt is still open or there is none |
 
 All four of intro / start / current / answer / result check "unlocked" first (403 / 404 as above).
 
 Note on `current`: it looks at the student's **latest** attempt for that certification — open and in time →
 `question`; open but expired → close it, `submitted`; submitted → `submitted`; none → `none`. This is the mock's
-behaviour. `remainingSeconds` is rounded **down**, so the browser's auto-submit never fires before the server deadline.
+behaviour. `remainingSeconds` is rounded **up**, so the browser's auto-submit never fires before the server deadline.
 
 ### Frontend
 

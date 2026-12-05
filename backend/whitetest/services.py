@@ -1,3 +1,4 @@
+import math
 import random
 from datetime import timedelta
 
@@ -13,7 +14,7 @@ def deadline(attempt):
 
 def remaining_seconds(attempt, now=None):
     now = now or timezone.now()
-    return max(0, int((deadline(attempt) - now).total_seconds()))
+    return max(0, math.ceil((deadline(attempt) - now).total_seconds()))
 
 
 def finish(attempt, submitted_at):
@@ -22,7 +23,7 @@ def finish(attempt, submitted_at):
     attempt.correct_count = correct
     attempt.passed = round(100 * correct / QUESTION_COUNT) >= PASS_PCT
     attempt.submitted_at = submitted_at
-    attempt.save()
+    attempt.save(update_fields=['submitted_at', 'correct_count', 'passed'])
     return attempt
 
 
@@ -34,9 +35,12 @@ def close_if_expired(attempt, now=None):
 
 
 def close_expired(user, certification):
-    attempt = Attempt.objects.filter(user=user, certification=certification, submitted_at__isnull=True).first()
-    if attempt:
-        close_if_expired(attempt)
+    # Verrou + relecture : une réponse concurrente a pu clore la tentative entre-temps.
+    with transaction.atomic():
+        attempt = (Attempt.objects.select_for_update()
+                   .filter(user=user, certification=certification, submitted_at__isnull=True).first())
+        if attempt and attempt.submitted_at is None:
+            close_if_expired(attempt)
 
 
 def latest_attempt(user, certification):
