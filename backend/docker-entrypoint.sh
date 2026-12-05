@@ -27,6 +27,7 @@ python manage.py collectstatic --noinput
 if [ "$DJANGO_SEED_DEMO" = "true" ]; then
     python manage.py seed_demo_users
     python manage.py seed_courses
+    python manage.py seed_questions
     python manage.py seed_messages
     python manage.py seed_news
 fi

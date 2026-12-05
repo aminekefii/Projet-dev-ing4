@@ -1,8 +1,10 @@
 import itertools
 from datetime import timedelta
+from io import StringIO
 from unittest import mock
 
 from django.contrib.auth.models import Group
+from django.core.management import call_command
 from django.db import IntegrityError, transaction
 from django.test import TestCase
 from django.utils import timezone
@@ -364,3 +366,23 @@ class WhiteTestApiTests(APITestCase):
         services.finish(second, timezone.now())
         r = self.client.get(self.url('result/'))
         self.assertIs(r.data['passed'], True)
+
+
+class SeedQuestionsTests(TestCase):
+    def test_seed_adds_twenty_pcap_questions_once(self):
+        cert = make_cert('PCAP')
+        call_command('seed_questions', stdout=StringIO())
+        call_command('seed_questions', stdout=StringIO())
+        questions = Question.objects.filter(certification=cert)
+        self.assertEqual(questions.count(), 20)
+        for q in questions:
+            self.assertTrue(q.active)
+            self.assertIn(q.correct, 'ABCD')
+            for choice in (q.choice_a, q.choice_b, q.choice_c, q.choice_d):
+                self.assertTrue(choice.strip())
+
+    def test_seed_without_pcap_does_nothing(self):
+        out = StringIO()
+        call_command('seed_questions', stdout=out)
+        self.assertEqual(Question.objects.count(), 0)
+        self.assertIn('PCAP', out.getvalue())
