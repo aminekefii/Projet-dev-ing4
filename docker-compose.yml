@@ -54,7 +54,12 @@ services:
     volumes:
       - seaweed:/data
     ports:
-      - "127.0.0.1:${S3_PORT:-8333}:8333"  # this PC only (demo); S3_PUBLIC_URL must match the port
+      - "127.0.0.1:${S3_PORT:-8333}:8333"  # this PC only (demo)
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8333/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
     restart: unless-stopped
 
   backend:
@@ -65,13 +70,22 @@ services:
     environment:
       POSTGRES_HOST: db
       S3_ENDPOINT_URL: http://storage:8333
+      # Address the browser uses; follows S3_PORT unless .env sets it.
+      S3_PUBLIC_URL: ${S3_PUBLIC_URL:-http://localhost:${S3_PORT:-8333}}
     depends_on:
       db:
         condition: service_healthy
       storage:
-        condition: service_started
+        condition: service_healthy
     volumes:
       - static:/app/staticfiles
+    # Healthy once migrations and seeding are done and gunicorn answers (Nginx waits for it).
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/auth/csrf/', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
     restart: unless-stopped
 
   web:
@@ -81,7 +95,8 @@ services:
     ports:
       - "${WEB_PORT:-8088}:80"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     volumes:
       - static:/srv/static:ro
     restart: unless-stopped

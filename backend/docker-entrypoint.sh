@@ -25,7 +25,9 @@ python manage.py collectstatic --noinput
 python manage.py setup_storage
 
 # Demo data (all seed commands can be run again without duplicates).
-if [ "$DJANGO_SEED_DEMO" = "true" ]; then
+# Same values as the settings' env_bool: true / 1 / yes / on, any case.
+case "$(printf '%s' "$DJANGO_SEED_DEMO" | tr '[:upper:]' '[:lower:]')" in true|1|yes|on) SEED=1 ;; *) SEED= ;; esac
+if [ -n "$SEED" ]; then
     python manage.py seed_demo_users
     python manage.py seed_courses
     python manage.py seed_questions

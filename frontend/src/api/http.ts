@@ -50,7 +50,10 @@ async function result<T>(res: Response): Promise<T> {
   if (!res.ok) {
     const detail = (data as { detail?: unknown } | null)?.detail
     // No JSON detail: the dev proxy could not reach Django (or it crashed).
-    const message = typeof detail === 'string' ? detail : res.status >= 500 ? UNREACHABLE : `Request failed (${res.status}).`
+    // 413: Nginx refused an upload over its 20 MB limit before Django could answer.
+    const message = typeof detail === 'string' ? detail
+      : res.status === 413 ? 'The file is too large (max 5 MB).'
+      : res.status >= 500 ? UNREACHABLE : `Request failed (${res.status}).`
     throw new ApiError(res.status, message)
   }
   return data as T

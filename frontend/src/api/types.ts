@@ -8,8 +8,8 @@ export type Choice = 'A' | 'B' | 'C' | 'D'
 export interface PublicUser {
   id: number
   email: string
-  firstname: string | null
-  lastname: string | null
+  firstname: string
+  lastname: string
   role: Role
   createdAt: string // ISO
 }

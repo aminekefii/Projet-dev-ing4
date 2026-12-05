@@ -11,18 +11,20 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 
 
 class EnvHelpersTests(SimpleTestCase):
+    # patch.dict remet os.environ comme avant, même si le test échoue.
     def test_env_bool(self):
+        from unittest import mock
+
         for raw, expected in [('true', True), ('1', True), ('Yes', True), ('false', False), ('0', False), ('', False)]:
-            with self.subTest(raw=raw):
-                os.environ['TEST_ENV_BOOL'] = raw
+            with self.subTest(raw=raw), mock.patch.dict(os.environ, {'TEST_ENV_BOOL': raw}):
                 self.assertIs(env_bool('TEST_ENV_BOOL', default=not expected), expected)
-        del os.environ['TEST_ENV_BOOL']
         self.assertIs(env_bool('TEST_ENV_BOOL', default=True), True)
 
     def test_env_list(self):
-        os.environ['TEST_ENV_LIST'] = 'localhost, 127.0.0.1 ,,example.com'
-        self.assertEqual(env_list('TEST_ENV_LIST', []), ['localhost', '127.0.0.1', 'example.com'])
-        del os.environ['TEST_ENV_LIST']
+        from unittest import mock
+
+        with mock.patch.dict(os.environ, {'TEST_ENV_LIST': 'localhost, 127.0.0.1 ,,example.com'}):
+            self.assertEqual(env_list('TEST_ENV_LIST', []), ['localhost', '127.0.0.1', 'example.com'])
         self.assertEqual(env_list('TEST_ENV_LIST', ['x']), ['x'])
 
 

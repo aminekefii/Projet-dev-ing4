@@ -4,7 +4,7 @@ from django.db import models
 
 
 class NewsImage(models.Model):
-    """A homepage news photo. The file goes through Django's storage (local folder now, S3 later)."""
+    """A homepage news photo. The file goes through Django's storage: the public S3 bucket (tekup-media)."""
 
     image = models.FileField(upload_to='news/', max_length=255)
     size_bytes = models.PositiveIntegerField()
