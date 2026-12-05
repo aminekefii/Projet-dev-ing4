@@ -74,7 +74,12 @@ class Command(BaseCommand):
 
         # 2. Sections et vidéos
         positions = {}
+        # Une certification qui a déjà des sections (démo d'un run précédent ou cours importé avec
+        # import_course) n'est pas touchée : sinon la démo écraserait le vrai cours à chaque démarrage.
+        has_sections = set(CourseSection.objects.values_list('certification__code', flat=True))
         for code, title, folder, videos in COURSES:
+            if code in has_sections:
+                continue
             positions[code] = positions.get(code, 0) + 1
             section, _ = CourseSection.objects.update_or_create(
                 certification=Certification.objects.get(code=code), position=positions[code],
