@@ -81,6 +81,28 @@ class ServicesTests(TestCase):
         services.draw_attempt(self.user, self.cert)
         self.assertEqual(Attempt.objects.count(), 1)
 
+    def test_close_all_expired_closes_only_expired(self):
+        add_questions(self.cert, 5)
+        old = services.draw_attempt(self.user, self.cert)
+        answer(old, 5)
+        backdate(old, 601)
+        fresh = services.draw_attempt(make_student('b@example.com'), self.cert)
+        self.assertEqual(services.close_all_expired(), 1)
+        old.refresh_from_db()
+        fresh.refresh_from_db()
+        self.assertIs(old.passed, True)
+        self.assertEqual(old.submitted_at, old.started_at + timedelta(seconds=600))
+        self.assertIsNone(fresh.submitted_at)
+
+    def test_close_all_expired_twice_is_harmless(self):
+        add_questions(self.cert, 5)
+        attempt = services.draw_attempt(self.user, self.cert)
+        backdate(attempt, 601)
+        self.assertEqual(services.close_all_expired(), 1)
+        self.assertEqual(services.close_all_expired(), 0)
+        attempt.refresh_from_db()
+        self.assertEqual(attempt.correct_count, 0)
+
     def test_close_if_expired_scores_unanswered_as_wrong(self):
         add_questions(self.cert, 5)
         attempt = services.draw_attempt(self.user, self.cert)

@@ -43,6 +43,21 @@ def close_expired(user, certification):
             close_if_expired(attempt)
 
 
+def close_all_expired(now=None):
+    """Clôt toutes les tentatives ouvertes dont le temps est écoulé (pour les stats admin). Renvoie leur nombre."""
+    now = now or timezone.now()
+    closed = 0
+    with transaction.atomic():
+        expired = (Attempt.objects.select_for_update()
+                   .filter(submitted_at__isnull=True, started_at__lte=now - timedelta(seconds=TIME_LIMIT_SECONDS))
+                   .prefetch_related('items'))
+        for attempt in expired:
+            if attempt.submitted_at is None:
+                finish(attempt, deadline(attempt))
+                closed += 1
+    return closed
+
+
 def latest_attempt(user, certification):
     close_expired(user, certification)
     return Attempt.objects.filter(user=user, certification=certification).order_by('-started_at', '-id').first()
