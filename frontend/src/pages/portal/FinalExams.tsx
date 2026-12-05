@@ -1,5 +1,5 @@
 import { Link, useSearchParams } from 'react-router-dom'
-import { vouchers, type VoucherStatus } from '../../api'
+import { vouchers, type VoucherState } from '../../api'
 import { ErrorBox, Loading } from '../../components/Loading'
 import { FeFlash } from '../../components/Notice'
 import { useAsync } from '../../hooks/useAsync'
@@ -7,11 +7,12 @@ import { useBusy } from '../../hooks/useBusy'
 import { usePageTitle } from '../../hooks/usePageTitle'
 import { wow } from '../../lib/wow'
 
-const SEAL: Record<VoucherStatus | 'none', string> = {
+const SEAL: Record<VoucherState | 'none', string> = {
   none: 'fa-check-circle',
   pending: 'fa-hourglass-half',
   approved: 'fa-trophy',
   rejected: 'fa-times-circle',
+  earned: 'fa-trophy',
 }
 
 export default function FinalExams() {
@@ -78,7 +79,7 @@ export default function FinalExams() {
           <div className="row">
             <div className="col-lg-12">
               <ul className="fe-list">
-                {eligible.map(({ certification: c, voucher }, i) => (
+                {eligible.map(({ certification: c, voucher, whiteTest }, i) => (
                   <li key={c.id} {...wow('fadeInUp', '0.7s', `${(0.15 + 0.08 * i).toFixed(2)}s`, 'fe-row')}>
                     <div className="fe-row__seal" aria-hidden="true">
                       <i className={`fa ${SEAL[voucher ?? 'none']}`}></i>
@@ -92,10 +93,13 @@ export default function FinalExams() {
                         {voucher === 'pending' && <span className="fe-tag fe-tag--pending"><i className="fa fa-clock-o" aria-hidden="true"></i> Voucher requested</span>}
                         {voucher === 'approved' && <span className="fe-tag fe-tag--approved"><i className="fa fa-check-circle" aria-hidden="true"></i> Voucher approved</span>}
                         {voucher === 'rejected' && <span className="fe-tag fe-tag--rejected"><i className="fa fa-times-circle" aria-hidden="true"></i> Voucher rejected</span>}
+                        {voucher === 'earned' && <span className="fe-tag fe-tag--earned"><i className="fa fa-trophy" aria-hidden="true"></i> Certification earned</span>}
                       </div>
                     </div>
                     <div className="fe-row__action">
-                      {voucher === 'approved' ? (
+                      {voucher === 'earned' ? (
+                        <button type="button" className="wt-btn wt-btn--soft" disabled>Certification earned</button>
+                      ) : voucher === 'approved' ? (
                         <>
                           <button type="button" className="wt-btn wt-btn--soft" disabled>Voucher issued</button>
                           <span className="fe-row__note">Check your inbox for the exam slot.</span>
@@ -104,6 +108,16 @@ export default function FinalExams() {
                         <>
                           <button type="button" className="wt-btn wt-btn--soft" disabled>Voucher requested</button>
                           <span className="fe-row__note">We'll be in touch soon.</span>
+                        </>
+                      ) : whiteTest === 'unavailable' ? (
+                        <span className="fe-row__note">White test not available yet.</span>
+                      ) : whiteTest === 'not_passed' ? (
+                        <>
+                          <Link to={`/white-test/${c.id}`} className="wt-btn wt-btn--primary">
+                            <span>Pass the white test first</span>
+                            <span className="wt-btn-arrow" aria-hidden="true">→</span>
+                          </Link>
+                          {voucher === 'rejected' && <span className="fe-row__note">Previous request was declined.</span>}
                         </>
                       ) : (
                         <>

@@ -4202,6 +4202,7 @@ responsive
 .fe-tag--pending  { background-color: #fef3c7; color: #92400e; }
 .fe-tag--approved { background-color: #dbeafe; color: #1e40af; }
 .fe-tag--rejected { background-color: #fee2e2; color: #991b1b; }
+.fe-tag--earned   { background-color: #d1fae5; color: #065f46; }
 
 .fe-row__action {
   display: flex;

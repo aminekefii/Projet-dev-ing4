@@ -1,49 +1,34 @@
 import { formatDate } from '../lib/format'
-import { verifyPassword } from './auth'
-import { db, nextId, save } from './db'
-import { ApiError } from './errors'
-import { findCert, findEnrolment } from './queries'
+import { request as http } from './http'
 import type { Certification, VoucherStatus } from './types'
-import { delay, nowIso, requireRole } from './util'
 
-export interface ReadyCourse { certification: Certification; progress: number; voucher: VoucherStatus | null }
+// Vouchers: everything comes from Django (/api/vouchers/). The student list, the request, the admin list and the
+// admin actions are server side; the mailto link is built here after an approval.
+
+export type VoucherState = VoucherStatus | 'earned'
+
+export interface ReadyCourse {
+  certification: Certification
+  progress: number
+  voucher: VoucherState | null
+  whiteTest: 'passed' | 'not_passed' | 'unavailable'
+}
 
 export async function listReady(): Promise<ReadyCourse[]> {
-  await delay()
-  const user = requireRole('student')
-  const t = db().tables
-  return t.userCertifications
-    .filter(uc => uc.userId === user.id && uc.progress >= 100)
-    .sort((a, b) => b.enrolledAt.localeCompare(a.enrolledAt))
-    .map(uc => ({
-      certification: findCert(uc.certificationId)!,
-      progress: uc.progress,
-      voucher: t.voucherRequests.find(v => v.userId === user.id && v.certificationId === uc.certificationId)?.status ?? null,
-    }))
+  return http<ReadyCourse[]>('GET', '/api/vouchers/')
 }
 
-/** Eligible = progress ≥ 100. New → pending; rejected → pending (v1 bug fixed); pending/approved unchanged. */
+/** 403 when not enrolled, below 100 % or white test not passed; 404 unknown certification. */
 export async function request(certId: number): Promise<void> {
-  await delay()
-  const user = requireRole('student')
-  const enrolment = findEnrolment(user.id, certId)
-  if (!enrolment || enrolment.progress < 100) return // v1 silently ignores and still shows the flash
-  const t = db().tables
-  const existing = t.voucherRequests.find(v => v.userId === user.id && v.certificationId === certId)
-  if (!existing) {
-    t.voucherRequests.push({ id: nextId('voucherRequests'), userId: user.id, certificationId: certId, status: 'pending', requestedAt: nowIso() })
-  } else if (existing.status === 'rejected') {
-    existing.status = 'pending'
-  }
-  save()
+  await http<unknown>('POST', `/api/vouchers/${certId}/request/`)
 }
 
-export type VoucherFilter = 'all' | VoucherStatus
-export type VoucherAction = 'approve' | 'reject' | 'reset'
+export type VoucherFilter = 'all' | VoucherState
+export type VoucherAction = 'approve' | 'reject' | 'reset' | 'earn'
 
 export interface AdminVoucherRow {
   id: number
-  status: VoucherStatus
+  status: VoucherState
   requestedAt: string
   student: { email: string; firstname: string | null; lastname: string | null }
   certification: { code: string; name: string; provider: string }
@@ -51,25 +36,7 @@ export interface AdminVoucherRow {
 export interface AdminVoucherList { rows: AdminVoucherRow[]; counts: Record<VoucherFilter, number> }
 
 export async function listAll(filter: VoucherFilter): Promise<AdminVoucherList> {
-  await delay()
-  requireRole('admin')
-  const t = db().tables
-  const rows: AdminVoucherRow[] = [...t.voucherRequests]
-    .sort((a, b) => b.requestedAt.localeCompare(a.requestedAt))
-    .map(v => {
-      const u = t.users.find(x => x.id === v.userId)!
-      const c = findCert(v.certificationId)!
-      return {
-        id: v.id, status: v.status, requestedAt: v.requestedAt,
-        student: { email: u.email, firstname: u.firstname, lastname: u.lastname },
-        certification: { code: c.code, name: c.name, provider: c.provider },
-      }
-    })
-  const count = (s: VoucherStatus) => rows.filter(r => r.status === s).length
-  return {
-    rows: filter === 'all' ? rows : rows.filter(r => r.status === filter),
-    counts: { all: rows.length, pending: count('pending'), approved: count('approved'), rejected: count('rejected') },
-  }
+  return http<AdminVoucherList>('GET', `/api/vouchers/admin/?filter=${filter}`)
 }
 
 export interface VoucherMailto { href: string; email: string }
@@ -101,21 +68,13 @@ function buildMailto(email: string, studentName: string, certName: string): Vouc
   return { email, href: `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}` }
 }
 
-/** approve needs the logged-in admin's own password (replaces v1's hard-coded "admin"). */
-export async function setStatus(id: number, action: VoucherAction, adminPassword = ''): Promise<{ mailto: VoucherMailto | null }> {
-  await delay()
-  requireRole('admin')
-  if (!db().tables.voucherRequests.some(x => x.id === id)) throw new ApiError(404, 'Voucher request not found.')
-  if (action === 'approve' && !(adminPassword !== '' && await verifyPassword(adminPassword))) {
-    throw new ApiError(400, 'Incorrect admin password — the voucher was not approved.')
-  }
-  const t = db().tables
-  const v = t.voucherRequests.find(x => x.id === id)
-  if (!v) throw new ApiError(404, 'Voucher request not found.')
-  v.status = action === 'approve' ? 'approved' : action === 'reject' ? 'rejected' : 'pending'
-  save()
-  if (action !== 'approve') return { mailto: null }
-  const u = t.users.find(x => x.id === v.userId)!
-  const name = [u.firstname, u.lastname].filter(Boolean).join(' ') || u.email
-  return { mailto: buildMailto(u.email, name, findCert(v.certificationId)!.name) }
+/** approve needs the logged-in admin's own password, checked by Django in this same request (400 when wrong).
+ * `row` gives the student and certification for the mailto after an approval. */
+export async function setStatus(
+  id: number, action: VoucherAction, adminPassword = '', row?: AdminVoucherRow,
+): Promise<{ mailto: VoucherMailto | null }> {
+  await http<unknown>('POST', `/api/vouchers/admin/${id}/`, action === 'approve' ? { action, password: adminPassword } : { action })
+  if (action !== 'approve' || !row) return { mailto: null }
+  const name = [row.student.firstname, row.student.lastname].filter(Boolean).join(' ') || row.student.email
+  return { mailto: buildMailto(row.student.email, name, row.certification.name) }
 }

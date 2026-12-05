@@ -10,17 +10,18 @@ import { usePageTitle } from '../../hooks/usePageTitle'
 import { formatDateTime } from '../../lib/format'
 import { wow } from '../../lib/wow'
 
-const CHIPS: [VoucherFilter, string][] = [['all', 'All'], ['pending', 'Pending'], ['approved', 'Approved'], ['rejected', 'Rejected']]
+const CHIPS: [VoucherFilter, string][] = [['all', 'All'], ['pending', 'Pending'], ['approved', 'Approved'], ['rejected', 'Rejected'], ['earned', 'Earned']]
 const FLASH: Record<string, string> = {
   approve: 'Voucher approved.',
   reject: 'Voucher request declined.',
   reset: 'Status reset to pending.',
+  earn: 'Certification marked as earned.',
   bad_password: 'Incorrect admin password — the voucher was not approved.',
 }
-const SEAL = { pending: 'fa-hourglass-half', approved: 'fa-trophy', rejected: 'fa-times-circle' }
+const SEAL = { pending: 'fa-hourglass-half', approved: 'fa-trophy', rejected: 'fa-times-circle', earned: 'fa-trophy' }
 
 function toFilter(value: string | null): VoucherFilter {
-  return value === 'pending' || value === 'approved' || value === 'rejected' ? value : 'all'
+  return value === 'pending' || value === 'approved' || value === 'rejected' || value === 'earned' ? value : 'all'
 }
 
 const studentName = (r: AdminVoucherRow): string =>
@@ -42,10 +43,10 @@ export default function AdminVouchers() {
   if (error) return <ErrorBox error={error} />
   if (!data) return <Loading />
 
-  const act = (id: number, action: VoucherAction, adminPassword?: string) => run(async () => {
+  const act = (row: AdminVoucherRow, action: VoucherAction, adminPassword?: string) => run(async () => {
     setActionError('')
     try {
-      const r = await vouchers.setStatus(id, action, adminPassword)
+      const r = await vouchers.setStatus(row.id, action, adminPassword, row)
       setMailto(r.mailto ? { flash: action, value: r.mailto } : null)
       setParams({ flash: action }) // the filter is dropped, as v1
     } catch (err) {
@@ -60,7 +61,7 @@ export default function AdminVouchers() {
 
   const onApprove = (e: FormEvent) => {
     e.preventDefault()
-    if (approveTarget) void act(approveTarget.id, 'approve', password)
+    if (approveTarget) void act(approveTarget, 'approve', password)
   }
 
   const flashText = flashKey ? FLASH[flashKey] : undefined
@@ -154,6 +155,7 @@ export default function AdminVouchers() {
                           {r.status === 'pending' && <span className="fe-tag fe-tag--pending"><i className="fa fa-clock-o" aria-hidden="true"></i> Pending</span>}
                           {r.status === 'approved' && <span className="fe-tag fe-tag--approved"><i className="fa fa-check-circle" aria-hidden="true"></i> Approved</span>}
                           {r.status === 'rejected' && <span className="fe-tag fe-tag--rejected"><i className="fa fa-times-circle" aria-hidden="true"></i> Rejected</span>}
+                          {r.status === 'earned' && <span className="fe-tag fe-tag--earned"><i className="fa fa-trophy" aria-hidden="true"></i> Earned</span>}
                         </div>
                       </div>
                       <div className="fe-row__action admin-actions">
@@ -163,10 +165,15 @@ export default function AdminVouchers() {
                               <span>Approve</span>
                               <span className="wt-btn-arrow" aria-hidden="true">→</span>
                             </button>
-                            <button type="button" className="wt-btn wt-btn--ghost" disabled={busy} onClick={() => void act(r.id, 'reject')}>Decline</button>
+                            <button type="button" className="wt-btn wt-btn--ghost" disabled={busy} onClick={() => void act(r, 'reject')}>Decline</button>
                           </>
-                        ) : (
-                          <button type="button" className="wt-btn wt-btn--soft" disabled={busy} onClick={() => void act(r.id, 'reset')}>Reset to pending</button>
+                        ) : r.status === 'earned' ? null : (
+                          <>
+                            {r.status === 'approved' && (
+                              <button type="button" className="wt-btn wt-btn--primary" disabled={busy} onClick={() => void act(r, 'earn')}>Mark as earned</button>
+                            )}
+                            <button type="button" className="wt-btn wt-btn--soft" disabled={busy} onClick={() => void act(r, 'reset')}>Reset to pending</button>
+                          </>
                         )}
                       </div>
                     </li>

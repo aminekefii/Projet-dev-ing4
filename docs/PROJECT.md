@@ -106,6 +106,14 @@ Project_v2/
     - The mock white test code (question bank, saved state) was removed from the frontend; the mock database version went to 2 so old saved data resets.
     - Automated tests: `python manage.py test whitetest`.
 
+13. **Vouchers connected to Django** (vouchers app, 2026-12-05)
+    - New `vouchers` app: `VoucherRequest` (one per student and certification: pending, approved, rejected or earned). The Final Exams page and the admin Voucher requests page now call Django.
+    - **New rule** (difference with v1): a voucher can only be requested after passing the white test (70 % or more on any attempt). The Final Exams page shows "Pass the white test first" (link to the test) or "White test not available yet" until then.
+    - A student cannot cancel an enrolment that has a pending or approved voucher request (400 with a message on My Certifications).
+    - Admin: approve needs the admin's password, checked by Django in the same request (400 when wrong). New "Mark as earned" on approved requests: the enrolment becomes earned and shows on My Certifications and the profile. Earned requests have no more buttons. The voucher email is still built in the browser after an approval.
+    - The mock voucher functions were removed from the frontend; the mock `voucherRequests` table stays because the statistics still read it.
+    - Automated tests: `python manage.py test vouchers`.
+
 ### File storage
 
 Uploaded files go through Django's storage layer, so the code is the same wherever the files live:
@@ -186,6 +194,17 @@ All URLs start with `/api/white-test/<certId>/`. Not enrolled or progress below 
 | POST | `/api/white-test/<id>/answer/` | Body `{choice}` (A to D). Returns `{status: 'next'}` or `{status: 'submitted'}`. No choice → 400, no test → 404 |
 | GET | `/api/white-test/<id>/result/` | `{certification, correct, total, pct, passed, items}` for the latest finished test. None yet → 404 |
 
+## Vouchers API
+
+| Method | URL | What it does |
+|---|---|---|
+| GET | `/api/vouchers/` | Students: courses at 100 %, `[{certification, progress, voucher, whiteTest}]`; `voucher` is `pending`, `approved`, `rejected`, `earned` or `null`; `whiteTest` is `passed`, `not_passed` or `unavailable` |
+| POST | `/api/vouchers/<certId>/request/` | Students: asks for a voucher (`{}`). Not enrolled, below 100 % or white test not passed → 403, unknown certification → 404. A rejected request becomes pending again |
+| GET | `/api/vouchers/admin/?filter=` | Admins: `{rows, counts}`; filter `all`, `pending`, `approved`, `rejected` or `earned` |
+| POST | `/api/vouchers/admin/<id>/` | Admins: body `{action, password?}`, action `approve` (needs the admin password, wrong → 400), `reject`, `reset` or `earn` (approved only). Returns `{}`; unknown request → 404 |
+
+`POST /api/certifications/<id>/cancel/` now answers 400 when a pending or approved voucher request exists.
+
 ## How to run
 
 **Frontend**
@@ -234,5 +253,5 @@ docker compose down                    # stop (add -v to also delete the databas
 
 ## Next steps
 
-- Move the other features from the mock API to Django, one by one. Still on the mock: vouchers (teammate branch `feature/t3-exams-vouchers`), stats (last, once everything else is on Django).
+- Move the other features from the mock API to Django, one by one. Still on the mock: stats (last, once everything else is on Django).
 - Add SeaweedFS to `docker-compose.yml` and move news images and course videos to S3 storage.
