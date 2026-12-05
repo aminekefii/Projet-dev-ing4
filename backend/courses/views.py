@@ -1,8 +1,6 @@
-from pathlib import Path
-
-from django.conf import settings
+from django.core.files.storage import storages
 from django.db import transaction
-from django.http import FileResponse, Http404, HttpResponse, JsonResponse
+from django.http import Http404, HttpResponse, HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.permissions import BasePermission
@@ -14,6 +12,7 @@ from accounts.models import STUDENT
 from vouchers.models import APPROVED, PENDING, VoucherRequest
 
 from .models import Certification, CourseVideo, Enrolment, VideoProgress
+from .storage import signed_video_url, subtitle_key, video_key
 
 WATCHED_RATIO = 0.9  # une vidéo compte comme vue à partir de 90 %
 
@@ -244,31 +243,42 @@ class MarkWatchedView(APIView):
 
 # ---------- Fichiers protégés ----------
 
-def protected_file(request, video_id, kind):
-    """GET /api/courses/videos/<id>/stream/ et /subtitles/ : le fichier, seulement pour les inscrits.
-
-    En dev, Django envoie le fichier lui-même. Sous Docker (COURSE_MEDIA_ACCEL = True),
-    Django vérifie seulement les droits et Nginx envoie le fichier via X-Accel-Redirect.
-    """
+def course_video_for(request, video_id):
+    """La vidéo si l'utilisateur est inscrit, sinon une réponse d'erreur (403 / 404)."""
     if not request.user.is_authenticated:
-        return JsonResponse({'detail': 'Please sign in to continue.'}, status=403)
+        return None, JsonResponse({'detail': 'Please sign in to continue.'}, status=403)
     video = get_object_or_404(CourseVideo.objects.select_related('section__certification'), pk=video_id)
-    cert = video.section.certification
-    if not Enrolment.objects.filter(user=request.user, certification=cert).exists():
-        return JsonResponse({'detail': 'You are not enrolled in this certification.'}, status=403)
-
-    filename = video.filename if kind == 'video' else video.subtitle_filename
-    if not filename or not cert.media_path:
+    if not Enrolment.objects.filter(user=request.user, certification=video.section.certification).exists():
+        return None, JsonResponse({'detail': 'You are not enrolled in this certification.'}, status=403)
+    if not video.section.certification.media_path:
         raise Http404
-    relative = f'{cert.media_path}/{video.section.folder}/{filename}'
-    root = Path(settings.COURSE_MEDIA_ROOT).resolve()
-    path = (root / relative).resolve()
-    if root not in path.parents or not path.is_file():  # pas de ../ pour sortir du dossier
-        raise Http404
+    return video, None
 
-    content_type = 'video/mp4' if kind == 'video' else 'text/vtt'
-    if settings.COURSE_MEDIA_ACCEL:
-        response = HttpResponse(content_type=content_type)
-        response['X-Accel-Redirect'] = f'/protected-media/{relative}'
-        return response
-    return FileResponse(open(path, 'rb'), content_type=content_type)
+
+def video_stream(request, video_id):
+    """GET /api/courses/videos/<id>/stream/ : redirection vers un lien signé du bucket privé (inscrits seulement).
+
+    Le navigateur lit ensuite la vidéo directement depuis le stockage S3 (sauts dans la vidéo compris).
+    """
+    video, refused = course_video_for(request, video_id)
+    if refused:
+        return refused
+    if not video.filename:
+        raise Http404
+    return HttpResponseRedirect(signed_video_url(video_key(video)))
+
+
+def video_subtitles(request, video_id):
+    """GET /api/courses/videos/<id>/subtitles/ : le .vtt, lu dans le bucket privé par Django.
+
+    Pas de redirection : une piste <track> sur un autre domaine demanderait du CORS sur le bucket.
+    """
+    video, refused = course_video_for(request, video_id)
+    if refused:
+        return refused
+    storage = storages['courses']
+    key = subtitle_key(video)
+    if not video.subtitle_filename or not storage.exists(key):
+        raise Http404
+    with storage.open(key, 'rb') as f:
+        return HttpResponse(f.read(), content_type='text/vtt; charset=utf-8')

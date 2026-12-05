@@ -13,10 +13,10 @@ COPY requirements.txt .
 RUN pip install -r requirements.txt
 
 COPY . .
-# Non-root user; it owns the folders the volumes are mounted on (static files, news uploads).
+# Non-root user; it owns the static files folder (volume shared with Nginx). Uploads go to S3.
 RUN useradd --create-home app \
-    && mkdir -p staticfiles media/public media/courses \
-    && chown -R app:app staticfiles media \
+    && mkdir -p staticfiles \
+    && chown -R app:app staticfiles \
     && chmod +x docker-entrypoint.sh
 USER app
 

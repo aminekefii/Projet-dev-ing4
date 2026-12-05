@@ -187,10 +187,6 @@ MAILERS = {
 }
 
 
-# Course videos (protected): backend/media/courses/<media_path>/<section folder>/<file>
-# Served by Django in dev; behind Nginx set COURSE_MEDIA_ACCEL = True (X-Accel-Redirect).
-COURSE_MEDIA_ROOT = Path(os.environ.get('DJANGO_COURSE_MEDIA_ROOT', BASE_DIR / 'media' / 'courses'))
-COURSE_MEDIA_ACCEL = env_bool('COURSE_MEDIA_ACCEL', False)
 
 
 

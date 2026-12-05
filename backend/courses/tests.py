@@ -1,9 +1,7 @@
-import shutil
-import tempfile
-from pathlib import Path
-
+from django.conf import settings
 from django.contrib.auth.models import Group
-from django.test import override_settings
+from django.core.files.base import ContentFile
+from django.core.files.storage import storages
 from rest_framework.test import APIClient, APITestCase
 
 from accounts.models import ADMIN, STUDENT, User
@@ -177,30 +175,51 @@ class CoursesTests(APITestCase):
 
     # --- vidéos protégées ---
 
-    def test_protected_video(self):
-        media = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, media)
-        (media / 'pcap' / '01-intro').mkdir(parents=True)
-        (media / 'pcap' / '01-intro' / '01.mp4').write_bytes(b'fake video')
-        (media / 'pcap' / '01-intro' / '01.vtt').write_text('WEBVTT')
+    def stream(self, video):
+        return self.client.get(f'/api/courses/videos/{video.id}/stream/')
 
-        with override_settings(COURSE_MEDIA_ROOT=media, COURSE_MEDIA_ACCEL=False):
-            url = f'/api/courses/videos/{self.v1.id}/stream/'
-            self.assertEqual(self.client.get(url).status_code, 403)  # pas inscrit
-            self.enrol()
-            r = self.client.get(url)
-            self.assertEqual(r.status_code, 200)
-            self.assertEqual(b''.join(r.streaming_content), b'fake video')
-            # Lire streaming_content jusqu'au bout ferme le fichier (Windows peut alors le supprimer).
-            # Pas r.close() : il envoie request_finished, qui ferme la connexion à la base (PostgreSQL).
-            r = self.client.get(f'/api/courses/videos/{self.v1.id}/subtitles/')
-            self.assertEqual(r['Content-Type'], 'text/vtt')
-            b''.join(r.streaming_content)  # ferme le fichier, voir plus haut
-            self.assertEqual(self.client.get(f'/api/courses/videos/{self.v2.id}/stream/').status_code, 404)
-            self.client.logout()
-            self.assertEqual(self.client.get(url).status_code, 403)
+    def subtitles(self, video):
+        return self.client.get(f'/api/courses/videos/{video.id}/subtitles/')
 
-        with override_settings(COURSE_MEDIA_ROOT=media, COURSE_MEDIA_ACCEL=True):
-            self.sign_in(self.student)
-            r = self.client.get(f'/api/courses/videos/{self.v1.id}/stream/')
-            self.assertEqual(r['X-Accel-Redirect'], '/protected-media/pcap/01-intro/01.mp4')
+    def test_stream_redirects_to_signed_link(self):
+        self.enrol()
+        r = self.stream(self.v1)
+        self.assertEqual(r.status_code, 302)
+        location = r['Location']
+        self.assertTrue(location.startswith(f'{settings.S3_PUBLIC_URL}/tekup-courses/pcap/01-intro/01.mp4?'), location)
+        self.assertIn('X-Amz-Expires=7200', location)
+        self.assertIn('X-Amz-Signature=', location)
+
+    def test_stream_refuses_visitor(self):
+        self.client.logout()
+        self.assertEqual(self.stream(self.v1).status_code, 403)
+
+    def test_stream_refuses_not_enrolled(self):
+        r = self.stream(self.v1)
+        self.assertEqual((r.status_code, r.json()['detail']), (403, 'You are not enrolled in this certification.'))
+
+    def test_stream_404_without_file(self):
+        self.enrol()
+        CourseVideo.objects.filter(pk=self.v1.pk).update(filename='')
+        self.assertEqual(self.stream(self.v1).status_code, 404)
+        Certification.objects.filter(pk=self.pcap.pk).update(media_path='')
+        self.assertEqual(self.stream(self.v2).status_code, 404)
+        self.assertEqual(self.client.get('/api/courses/videos/999/stream/').status_code, 404)
+
+    def test_subtitles_returns_vtt(self):
+        body = b'WEBVTT\n\n00:00.000 --> 00:01.000\nHi\n'
+        storages['courses'].save('pcap/01-intro/01.vtt', ContentFile(body))
+        self.addCleanup(storages['courses'].delete, 'pcap/01-intro/01.vtt')
+        self.enrol()
+        r = self.subtitles(self.v1)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.content, body)
+        self.assertTrue(r['Content-Type'].startswith('text/vtt'))
+
+    def test_subtitles_404_when_object_missing(self):
+        self.enrol()
+        self.assertEqual(self.subtitles(self.v1).status_code, 404)  # objet absent du bucket
+        self.assertEqual(self.subtitles(self.v2).status_code, 404)  # pas de sous-titres
+
+    def test_subtitles_refuse_not_enrolled(self):
+        self.assertEqual(self.subtitles(self.v1).status_code, 403)
