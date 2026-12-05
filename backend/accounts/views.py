@@ -21,7 +21,7 @@ from courses.models import Enrolment
 from courses.views import IsStudent
 
 from . import totp
-from .models import STUDENT, Profile, User
+from .models import ADMIN, STUDENT, Profile, User
 from .serializers import LoginSerializer, RegisterSerializer, UserSerializer
 
 
@@ -133,6 +133,10 @@ class LoginView(APIView):
         user = authenticate(request, email=serializer.validated_data['email'].lower(), password=serializer.validated_data['password'])
         if user is None:
             return Response({'detail': 'Invalid email or password.'}, status=status.HTTP_401_UNAUTHORIZED)
+        # Students set up the authenticator app once (new account not finished, or older account).
+        if user.role != ADMIN and not totp.has_confirmed(user):
+            return Response({'detail': 'Set up your authenticator app to finish signing in.',
+                             'setup': begin_setup(request, user)}, status=status.HTTP_409_CONFLICT)
         login(request, user)
         return Response(UserSerializer(user).data)
 

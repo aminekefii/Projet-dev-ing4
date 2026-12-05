@@ -2,6 +2,7 @@ import base64
 from datetime import timedelta
 
 import pyotp
+from django.contrib.auth.models import Group
 from django.core.cache import cache
 from django.test import TestCase
 from rest_framework.test import APIClient, APITestCase
@@ -171,3 +172,48 @@ class SignupSetupTests(ApiCase):
         codes = [self.post(CONFIRM, {'code': '123456'}).status_code for _ in range(11)]
         self.assertEqual(codes[:10], [400] * 10)
         self.assertEqual(codes[10], 429)
+
+
+LOGIN = '/api/auth/login/'
+NEEDS_SETUP = 'Set up your authenticator app to finish signing in.'
+
+
+class LoginSetupTests(ApiCase):
+    def setUp(self):
+        super().setUp()
+        self.student = make_user('user1@tek-up.de')
+        self.student.groups.add(Group.objects.get(name='student'))
+
+    def login(self, email='user1@tek-up.de', password='blue-falcon-42'):
+        return self.post(LOGIN, {'email': email, 'password': password})
+
+    def test_student_without_authenticator_gets_setup(self):
+        r = self.login()
+        self.assertEqual((r.status_code, r.data['detail']), (409, NEEDS_SETUP))
+        self.assertEqual(r.data['setup']['email'], 'user1@tek-up.de')
+        self.assertEqual(self.client.get(ME).status_code, 403)
+        r = self.post(CONFIRM, {'code': pyotp.TOTP(r.data['setup']['secret']).now()})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(self.client.get(ME).status_code, 200)
+
+    def test_login_reuses_unconfirmed_secret(self):
+        first = self.login().data['setup']['secret']
+        self.assertEqual(self.login().data['setup']['secret'], first)
+
+    def test_student_with_authenticator_signs_in(self):
+        confirmed_authenticator(self.student)
+        self.assertEqual(self.login().status_code, 200)
+
+    def test_admin_group_and_superuser_sign_in_without_authenticator(self):
+        staff = make_user('staff@tek-up.de')
+        staff.groups.add(Group.objects.get(name='admin'))
+        self.assertEqual(self.login('staff@tek-up.de').status_code, 200)
+        User.objects.create_superuser('root@tek-up.de', 'blue-falcon-42')
+        client = self.new_client()
+        r = self.post(LOGIN, {'email': 'root@tek-up.de', 'password': 'blue-falcon-42'}, client=client)
+        self.assertEqual(r.status_code, 200)
+
+    def test_wrong_password_still_401_without_setup_hint(self):
+        r = self.login(password='wrong')
+        self.assertEqual(r.status_code, 401)
+        self.assertNotIn('setup', r.data)

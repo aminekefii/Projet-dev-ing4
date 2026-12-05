@@ -58,7 +58,10 @@ class AuthTests(APITestCase):
         self.assertFalse(User.objects.exists())
 
     def test_login_logout_flow(self):
-        User.objects.create_user('user1@tek-up.de', 'blue-falcon-42', first_name='User', last_name='One')
+        from .tests_totp import confirmed_authenticator
+
+        confirmed_authenticator(User.objects.create_user('user1@tek-up.de', 'blue-falcon-42', first_name='User',
+                                                         last_name='One'))
         self.assertEqual(self.client.get(ME).status_code, 403)
 
         r = self.post(LOGIN, {'email': 'USER1@tek-up.de', 'password': 'blue-falcon-42'})
@@ -115,6 +118,8 @@ GIF = b'GIF89a' + b'\x00' * 20
 class ProfileTests(APITestCase):
     def setUp(self):
         self.student = User.objects.create_user('stu@tek-up.de', PASSWORD, first_name='Stu', last_name='Dent')
+        from .tests_totp import confirmed_authenticator
+        confirmed_authenticator(self.student)  # students need it to sign in
         self.client = APIClient(enforce_csrf_checks=True)
         self.client.get(CSRF)
         self.post(LOGIN, {'email': 'stu@tek-up.de', 'password': PASSWORD})
