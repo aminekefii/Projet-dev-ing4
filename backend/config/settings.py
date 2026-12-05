@@ -202,6 +202,12 @@ S3_REGION = os.environ.get('S3_REGION', 'us-east-1')
 S3_MEDIA_BUCKET = os.environ.get('S3_MEDIA_BUCKET', 'tekup-media')
 S3_COURSES_BUCKET = os.environ.get('S3_COURSES_BUCKET', 'tekup-courses')
 COURSE_LINK_SECONDS = int(os.environ.get('COURSE_LINK_SECONDS', '7200'))  # durée d'un lien vidéo signé
+_DEV_S3_KEYS = {'tekup-dev-key', 'tekup-dev-secret'}
+if not DEBUG and any(not k or k.startswith('change-me') or k in _DEV_S3_KEYS
+                     for k in (os.environ.get('S3_ACCESS_KEY_ID'), os.environ.get('S3_SECRET_ACCESS_KEY'))):
+    # Clés de dev (dans le code) ou de .env.example : publiques, elles ouvriraient tout le bucket privé des vidéos.
+    raise ImproperlyConfigured('Set S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY to private values when '
+                               'DJANGO_DEBUG is false.')
 
 _public = urlsplit(S3_PUBLIC_URL)
 _s3 = {

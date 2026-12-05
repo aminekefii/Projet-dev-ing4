@@ -54,7 +54,7 @@ services:
     volumes:
       - seaweed:/data
     ports:
-      - "${S3_PORT:-8333}:8333"
+      - "127.0.0.1:${S3_PORT:-8333}:8333"  # this PC only (demo); S3_PUBLIC_URL must match the port
     restart: unless-stopped
 
   backend:

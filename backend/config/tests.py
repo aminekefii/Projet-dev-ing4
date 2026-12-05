@@ -28,7 +28,7 @@ class EnvHelpersTests(SimpleTestCase):
 
 class SecretKeyTests(SimpleTestCase):
     def run_check(self, **env):
-        clean = {k: v for k, v in os.environ.items() if not k.startswith(('DJANGO_', 'POSTGRES_'))}
+        clean = {k: v for k, v in os.environ.items() if not k.startswith(('DJANGO_', 'POSTGRES_', 'S3_'))}
         return subprocess.run(
             [sys.executable, 'manage.py', 'check'], cwd=BACKEND_DIR, env={**clean, **env},
             capture_output=True, text=True,
@@ -49,12 +49,25 @@ class SecretKeyTests(SimpleTestCase):
         self.assertIn('DJANGO_SECRET_KEY', result.stderr)
 
     def test_debug_off_with_secret_key_starts(self):
-        result = self.run_check(DJANGO_DEBUG='false', DJANGO_ALLOWED_HOSTS='localhost', DJANGO_SECRET_KEY='x' * 50)
+        result = self.run_check(DJANGO_DEBUG='false', DJANGO_ALLOWED_HOSTS='localhost', DJANGO_SECRET_KEY='x' * 50,
+                                S3_ACCESS_KEY_ID='k' * 20, S3_SECRET_ACCESS_KEY='s' * 40)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_debug_off_without_s3_keys_refuses_to_start(self):
+        # Les clés de dev par défaut sont publiques (dans le code) : avec elles, tout le bucket privé serait lisible.
+        result = self.run_check(DJANGO_DEBUG='false', DJANGO_ALLOWED_HOSTS='localhost', DJANGO_SECRET_KEY='x' * 50)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('S3_ACCESS_KEY_ID', result.stderr)
+
+    def test_debug_off_with_example_s3_keys_refuses_to_start(self):
+        result = self.run_check(DJANGO_DEBUG='false', DJANGO_ALLOWED_HOSTS='localhost', DJANGO_SECRET_KEY='x' * 50,
+                                S3_ACCESS_KEY_ID='change-me-access-key', S3_SECRET_ACCESS_KEY='change-me-secret-key')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('S3_ACCESS_KEY_ID', result.stderr)
 
 
 class StorageSetupTests(SimpleTestCase):
-    def run_setup(self, head_error):
+    def run_setup(self, head_error, tweak=None):
         from io import StringIO
         from unittest import mock
 
@@ -64,6 +77,8 @@ class StorageSetupTests(SimpleTestCase):
         client = mock.Mock()
         if head_error:
             client.head_bucket.side_effect = ClientError({'Error': {'Code': '404'}}, 'HeadBucket')
+        if tweak:
+            tweak(client)
         out = StringIO()
         with mock.patch('config.management.commands.setup_storage.s3_client', return_value=client):
             call_command('setup_storage', stdout=out)
@@ -79,6 +94,25 @@ class StorageSetupTests(SimpleTestCase):
         client, out = self.run_setup(head_error=False)
         client.create_bucket.assert_not_called()
         self.assertIn('exists   tekup-courses', out)
+
+    def test_setup_makes_media_objects_public_without_listing(self):
+        import json
+
+        client, out = self.run_setup(head_error=True)
+        client.put_bucket_policy.assert_called_once()
+        kwargs = client.put_bucket_policy.call_args.kwargs
+        self.assertEqual(kwargs['Bucket'], 'tekup-media')
+        statements = json.loads(kwargs['Policy'])['Statement']
+        self.assertEqual([(st['Effect'], st['Principal'], st['Action'], st['Resource']) for st in statements],
+                         [('Allow', '*', 's3:GetObject', 'arn:aws:s3:::tekup-media/*')])
+
+    def test_setup_survives_a_storage_without_bucket_policies(self):
+        from botocore.exceptions import ClientError
+
+        def rejecting(client):
+            client.put_bucket_policy.side_effect = ClientError({'Error': {'Code': 'NotImplemented'}}, 'PutBucketPolicy')
+        client, out = self.run_setup(head_error=False, tweak=rejecting)
+        self.assertIn('policy', out)
 
     def test_test_run_uses_in_memory_storage(self):
         from django.core.files.storage import InMemoryStorage, storages
