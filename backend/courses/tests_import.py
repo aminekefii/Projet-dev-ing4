@@ -31,6 +31,9 @@ class SlugAndSubtitleTests(TestCase):
     def test_srt_to_vtt(self):
         self.assertEqual(srt_to_vtt(SRT_BOM_CRLF), b'WEBVTT\n\n1\n00:00:00.360 --> 00:00:02.430\nSo our time\n')
 
+    def test_srt_to_vtt_accepts_windows_1252(self):
+        self.assertIn('café'.encode('utf-8'), srt_to_vtt(b'1\n00:00:01,000 --> 00:00:02,000\ncaf\xe9\n'))
+
     def test_srt_to_vtt_keeps_commas_in_text(self):
         srt = b'1\n00:00:01,000 --> 00:00:02,000\nHello, world 00:00:03,000\n'
         self.assertIn(b'Hello, world 00:00:03,000', srt_to_vtt(srt))
@@ -131,3 +134,42 @@ class ImportCourseTests(TestCase):
         call_command('seed_courses', stdout=StringIO())
         folders = set(CourseSection.objects.filter(certification__code='PCEP').values_list('folder', flat=True))
         self.assertEqual(folders, {'01-introduction', '02-data-types'})
+
+    def test_import_refuses_two_videos_with_the_same_key(self):
+        (self.folder / '1. Introduction' / '1. Roadmap of the Course!.mp4').write_bytes(b'other')
+        with self.assertRaisesRegex(CommandError, '01-roadmap-of-the-course.mp4'):
+            self.run_import()
+        self.assertFalse(CourseSection.objects.exists())
+
+    def test_import_refuses_two_sections_with_the_same_key(self):
+        twin = self.folder / '1. Introduction!'
+        twin.mkdir()
+        (twin / '1. Other.mp4').write_bytes(b'other')
+        with self.assertRaisesRegex(CommandError, '01-introduction'):
+            self.run_import()
+
+    def test_reimport_uploads_changed_subtitles_of_same_size(self):
+        self.run_import()
+        srt = self.folder / '2. Data Types' / '1. Unary and Bitwise.srt'
+        srt.write_bytes(b'1\n00:00:00,000 --> 00:00:01,000\nHo\n')
+        self.run_import()
+        with self.storage.open('pcep/02-data-types/01-unary-and-bitwise.vtt', 'rb') as f:
+            self.assertIn(b'Ho', f.read())
+
+    def test_reimport_deletes_files_of_removed_videos(self):
+        self.run_import()
+        (self.folder / '1. Introduction' / '1. Roadmap of the Course.mp4').unlink()
+        (self.folder / '1. Introduction' / '1. Roadmap of the Course.srt').unlink()
+        self.run_import()
+        self.assertFalse(self.storage.exists('pcep/01-introduction/01-roadmap-of-the-course.mp4'))
+        self.assertFalse(self.storage.exists('pcep/01-introduction/01-roadmap-of-the-course.vtt'))
+        self.assertTrue(self.storage.exists('pcep/01-introduction/02-python-versions.mp4'))
+
+
+class SeedCoursesTests(TestCase):
+    def test_demo_progress_matches_watched_videos(self):
+        for email in ('user1@tek-up.de', 'user2@tek-up.de'):
+            User.objects.create_user(email, 'blue-falcon-42', first_name='U', last_name='T')
+        call_command('seed_courses', stdout=StringIO())
+        progress = dict(Enrolment.objects.filter(certification__code='PCAP').values_list('user__email', 'progress'))
+        self.assertEqual(progress, {'user1@tek-up.de': 33, 'user2@tek-up.de': 100})  # 2 / 6 vidéos, puis toutes

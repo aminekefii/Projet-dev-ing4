@@ -2,6 +2,7 @@ from django.core.management.base import BaseCommand
 
 from accounts.models import User
 from courses.models import Certification, CourseSection, CourseVideo, Enrolment, VideoProgress
+from courses.views import recompute_progress
 
 # (code, nom, fournisseur, catégorie, description) — même ordre que fixtures.ts
 CERTS = [
@@ -102,7 +103,6 @@ class Command(BaseCommand):
                 continue
             for video in pcap_videos[:watched]:
                 VideoProgress.objects.get_or_create(user=user, video=video)
-            Enrolment.objects.update_or_create(user=user, certification=pcap, defaults={
-                'progress': round(100 * watched / len(pcap_videos)),
-            })
+            enrolment, _ = Enrolment.objects.get_or_create(user=user, certification=pcap)
+            recompute_progress(enrolment)  # même calcul que le lecteur (vidéos vues / vidéos du cours)
             self.stdout.write(self.style.SUCCESS(f'{email} inscrit à PCAP ({watched}/{len(pcap_videos)} vidéos)'))

@@ -17,7 +17,11 @@ def slugify(text):
 
 def srt_to_vtt(data):
     """Sous-titres SRT -> WebVTT (le seul format lu par <track>). BOM et fins de ligne Windows acceptés."""
-    text = data.decode('utf-8-sig').replace('\r\n', '\n').replace('\r', '\n')
+    try:
+        text = data.decode('utf-8-sig')
+    except UnicodeDecodeError:  # anciens sous-titres Windows (accents en cp1252)
+        text = data.decode('cp1252', errors='replace')
+    text = text.replace('\r\n', '\n').replace('\r', '\n')
     lines = [SRT_TIME.sub(r'\1.\2', line) if '-->' in line else line for line in text.split('\n')]
     return ('WEBVTT\n\n' + '\n'.join(lines)).encode('utf-8')
 

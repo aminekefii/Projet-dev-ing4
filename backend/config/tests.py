@@ -106,6 +106,14 @@ class StorageSetupTests(SimpleTestCase):
         self.assertEqual([(st['Effect'], st['Principal'], st['Action'], st['Resource']) for st in statements],
                          [('Allow', '*', 's3:GetObject', 'arn:aws:s3:::tekup-media/*')])
 
+    def test_setup_does_not_create_a_bucket_it_cannot_read(self):
+        from botocore.exceptions import ClientError
+
+        def forbidden(client):
+            client.head_bucket.side_effect = ClientError({'Error': {'Code': '403'}}, 'HeadBucket')
+        with self.assertRaises(ClientError):
+            self.run_setup(head_error=False, tweak=forbidden)
+
     def test_setup_survives_a_storage_without_bucket_policies(self):
         from botocore.exceptions import ClientError
 

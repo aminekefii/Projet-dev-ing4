@@ -26,7 +26,10 @@ class Command(BaseCommand):
             try:
                 client.head_bucket(Bucket=bucket)
                 self.stdout.write(f'exists   {bucket}')
-            except ClientError:
+            except ClientError as e:
+                # Seul "absent" crée le bucket ; un refus (403, mauvaises clés) doit se voir, pas être masqué.
+                if e.response['Error'].get('Code') not in ('404', 'NoSuchBucket', 'NotFound'):
+                    raise
                 client.create_bucket(Bucket=bucket)
                 self.stdout.write(self.style.SUCCESS(f'created  {bucket}'))
 

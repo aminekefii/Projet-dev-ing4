@@ -194,7 +194,7 @@ class MediaSettingsTests(SimpleTestCase):
         from storages.backends.s3 import S3Storage
 
         media = S3Storage(**settings.S3_STORAGES['default']['OPTIONS'])
-        self.assertEqual(media.url('news/a.png'), 'http://localhost:8333/tekup-media/news/a.png')
+        self.assertEqual(media.url('news/a.png'), f'{settings.S3_PUBLIC_URL}/tekup-media/news/a.png')
 
     def test_course_files_are_in_the_private_bucket(self):
         options = settings.S3_STORAGES['courses']['OPTIONS']

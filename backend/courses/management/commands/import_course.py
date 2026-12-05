@@ -29,6 +29,7 @@ class Command(BaseCommand):
         sections = scan_course(folder)
         if not sections:
             raise CommandError(f'No "N. Section" folder with "N. Title.mp4" videos in {folder}')
+        check_unique_keys(sections)
         if not cert.media_path:
             cert.media_path = cert.code.lower()
             cert.save(update_fields=['media_path'])
@@ -47,13 +48,14 @@ class Command(BaseCommand):
                 if video.srt:
                     vtt = srt_to_vtt(video.srt.read_bytes())
                     vtt_key = f'{cert.media_path}/{section.folder_key}/{video.subtitle_filename}'
-                    if not (storage.exists(vtt_key) and storage.size(vtt_key) == len(vtt)):
+                    if not (storage.exists(vtt_key) and read(storage, vtt_key) == vtt):
                         save_exact(storage, vtt_key, ContentFile(vtt))
             total_uploaded += uploaded
             self.stdout.write(f'section {section.position:02d} {section.title}: '
                               f'{len(section.videos)} videos ({uploaded} uploaded)')
 
         # 2. Base : on synchronise (les vidéos déjà là gardent leur id, donc la progression des étudiants).
+        old_keys = stored_keys(cert)
         with transaction.atomic():
             keep_sections = []
             for spec in sections:
@@ -76,9 +78,43 @@ class Command(BaseCommand):
             for enrolment in Enrolment.objects.filter(certification=cert).select_related('certification', 'user'):
                 recompute_progress(enrolment)
 
-        videos = sum(len(s.videos) for s in sections)
+        # 3. Fichiers des vidéos retirées du cours : supprimés du bucket.
+        for key in old_keys - stored_keys(cert):
+            if storage.exists(key):
+                storage.delete(key)
+
+        videos =sum(len(s.videos) for s in sections)
         self.stdout.write(self.style.SUCCESS(
             f'{cert.code}: {len(sections)} sections, {videos} videos, {total_uploaded} uploaded'))
+
+
+def check_unique_keys(sections):
+    """Deux dossiers ou deux vidéos qui donnent la même clé s'écraseraient dans le bucket : on refuse."""
+    seen = set()
+    for section in sections:
+        if section.folder_key in seen:
+            raise CommandError(f'Two section folders give the same key: {section.folder_key}')
+        seen.add(section.folder_key)
+        names = set()
+        for video in section.videos:
+            if video.filename in names:
+                raise CommandError(f'Two videos in "{section.title}" give the same key: {video.filename}')
+            names.add(video.filename)
+
+
+def stored_keys(cert):
+    """Clés du bucket utilisées par les vidéos de la certification en base."""
+    keys = set()
+    for video in CourseVideo.objects.filter(section__certification=cert).select_related('section'):
+        for name in (video.filename, video.subtitle_filename):
+            if name:
+                keys.add(f'{cert.media_path}/{video.section.folder}/{name}')
+    return keys
+
+
+def read(storage, key):
+    with storage.open(key, 'rb') as f:
+        return f.read()
 
 
 def save_exact(storage, key, content):

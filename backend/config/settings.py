@@ -230,8 +230,8 @@ S3_STORAGES = {
     'courses': {'BACKEND': 'storages.backends.s3.S3Storage', 'OPTIONS': {**_s3, 'bucket_name': S3_COURSES_BUCKET}},
 }
 STORAGES = {**S3_STORAGES, 'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'}}
-# Les tests n'ont jamais besoin de SeaweedFS.
-if len(sys.argv) > 1 and sys.argv[1] == 'test':
+# Les tests n'ont jamais besoin de SeaweedFS (manage.py test, ou pytest si on l'utilise un jour).
+if (len(sys.argv) > 1 and sys.argv[1] == 'test') or 'pytest' in sys.modules:
     STORAGES['default'] = {'BACKEND': 'django.core.files.storage.InMemoryStorage'}
     STORAGES['courses'] = {'BACKEND': 'django.core.files.storage.InMemoryStorage'}
     # InMemoryStorage supprime le fichier temporaire d'upload, ce que Windows refuse (fichier encore ouvert) :
