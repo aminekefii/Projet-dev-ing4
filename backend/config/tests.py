@@ -51,3 +51,37 @@ class SecretKeyTests(SimpleTestCase):
     def test_debug_off_with_secret_key_starts(self):
         result = self.run_check(DJANGO_DEBUG='false', DJANGO_ALLOWED_HOSTS='localhost', DJANGO_SECRET_KEY='x' * 50)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+
+class StorageSetupTests(SimpleTestCase):
+    def run_setup(self, head_error):
+        from io import StringIO
+        from unittest import mock
+
+        from botocore.exceptions import ClientError
+        from django.core.management import call_command
+
+        client = mock.Mock()
+        if head_error:
+            client.head_bucket.side_effect = ClientError({'Error': {'Code': '404'}}, 'HeadBucket')
+        out = StringIO()
+        with mock.patch('config.management.commands.setup_storage.s3_client', return_value=client):
+            call_command('setup_storage', stdout=out)
+        return client, out.getvalue()
+
+    def test_setup_creates_missing_buckets(self):
+        client, out = self.run_setup(head_error=True)
+        created = [c.kwargs['Bucket'] for c in client.create_bucket.call_args_list]
+        self.assertEqual(created, ['tekup-media', 'tekup-courses'])
+        self.assertIn('created  tekup-media', out)
+
+    def test_setup_is_idempotent(self):
+        client, out = self.run_setup(head_error=False)
+        client.create_bucket.assert_not_called()
+        self.assertIn('exists   tekup-courses', out)
+
+    def test_test_run_uses_in_memory_storage(self):
+        from django.core.files.storage import InMemoryStorage, storages
+
+        self.assertIsInstance(storages['default'], InMemoryStorage)
+        self.assertIsInstance(storages['courses'], InMemoryStorage)

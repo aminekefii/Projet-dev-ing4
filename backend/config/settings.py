@@ -11,7 +11,9 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
 import os
+import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from django.core.exceptions import ImproperlyConfigured
 
@@ -64,6 +66,7 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'rest_framework',
+    'config',  # commande setup_storage
     'accounts',
     'courses',
     'contact',
@@ -194,3 +197,46 @@ COURSE_MEDIA_ACCEL = env_bool('COURSE_MEDIA_ACCEL', False)
 # Local folder for now; SeaweedFS / S3 later is a STORAGES setting, no code change.
 MEDIA_ROOT = Path(os.environ.get('DJANGO_MEDIA_ROOT', BASE_DIR / 'media' / 'public'))
 MEDIA_URL = '/media/'
+
+
+# ---------- Stockage S3 (SeaweedFS en Docker, S3 hébergé en production) ----------
+# Deux buckets : tekup-media (lecture publique : actualités, photos de profil) et
+# tekup-courses (privé : vidéos et sous-titres, lus via des liens signés).
+# Valeurs par défaut = dev : `docker compose up -d storage` suffit pour runserver.
+S3_ENDPOINT_URL = os.environ.get('S3_ENDPOINT_URL', 'http://localhost:8333')  # Django -> S3
+S3_PUBLIC_URL = os.environ.get('S3_PUBLIC_URL', 'http://localhost:8333').rstrip('/')  # navigateur -> S3
+S3_ACCESS_KEY_ID = os.environ.get('S3_ACCESS_KEY_ID', 'tekup-dev-key')
+S3_SECRET_ACCESS_KEY = os.environ.get('S3_SECRET_ACCESS_KEY', 'tekup-dev-secret')
+S3_REGION = os.environ.get('S3_REGION', 'us-east-1')
+S3_MEDIA_BUCKET = os.environ.get('S3_MEDIA_BUCKET', 'tekup-media')
+S3_COURSES_BUCKET = os.environ.get('S3_COURSES_BUCKET', 'tekup-courses')
+COURSE_LINK_SECONDS = int(os.environ.get('COURSE_LINK_SECONDS', '7200'))  # durée d'un lien vidéo signé
+
+_public = urlsplit(S3_PUBLIC_URL)
+_s3 = {
+    'endpoint_url': S3_ENDPOINT_URL,
+    'access_key': S3_ACCESS_KEY_ID,
+    'secret_key': S3_SECRET_ACCESS_KEY,
+    'region_name': S3_REGION,
+    'signature_version': 's3v4',
+    'addressing_style': 'path',
+    'querystring_auth': False,
+    'file_overwrite': False,
+}
+STORAGES = {
+    # .url() donne l'adresse publique : <S3_PUBLIC_URL>/tekup-media/<clé>
+    'default': {'BACKEND': 'storages.backends.s3.S3Storage', 'OPTIONS': {
+        **_s3, 'bucket_name': S3_MEDIA_BUCKET,
+        'custom_domain': f'{_public.netloc}{_public.path}/{S3_MEDIA_BUCKET}', 'url_protocol': f'{_public.scheme}:',
+    }},
+    # Jamais d'URL directe : les vidéos passent par courses.storage.signed_video_url.
+    'courses': {'BACKEND': 'storages.backends.s3.S3Storage', 'OPTIONS': {**_s3, 'bucket_name': S3_COURSES_BUCKET}},
+    'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'},
+}
+# Les tests n'ont jamais besoin de SeaweedFS.
+if len(sys.argv) > 1 and sys.argv[1] == 'test':
+    STORAGES['default'] = {'BACKEND': 'django.core.files.storage.InMemoryStorage'}
+    STORAGES['courses'] = {'BACKEND': 'django.core.files.storage.InMemoryStorage'}
+    # InMemoryStorage supprime le fichier temporaire d'upload, ce que Windows refuse (fichier encore ouvert) :
+    # en test, les uploads restent en mémoire.
+    FILE_UPLOAD_MAX_MEMORY_SIZE = 20 * 1024 * 1024

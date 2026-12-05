@@ -22,6 +22,7 @@ PY
 
 python manage.py migrate --noinput
 python manage.py collectstatic --noinput
+python manage.py setup_storage
 
 # Demo data (all seed commands can be run again without duplicates).
 if [ "$DJANGO_SEED_DEMO" = "true" ]; then
