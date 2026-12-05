@@ -24,13 +24,15 @@ import Contact from './pages/public/Contact'
 import Home from './pages/public/Home'
 import Login from './pages/public/Login'
 import Signup from './pages/public/Signup'
+import AuthenticatorSetup from './pages/public/AuthenticatorSetup'
+import ForgotPassword from './pages/public/ForgotPassword'
 
 export const router = createBrowserRouter([
   {
     // Any render crash lands here instead of a blank page.
     errorElement: <RouteError />,
     children: [
-  { element: <PublicLayout />, children: [{ path: '/', element: <Home /> }, { path: '/login', element: <Login /> }, { path: '/signup', element: <Signup /> }] },
+  { element: <PublicLayout />, children: [{ path: '/', element: <Home /> }, { path: '/login', element: <Login /> }, { path: '/signup', element: <Signup /> }, { path: '/signup/authenticator', element: <AuthenticatorSetup /> }, { path: '/forgot-password', element: <ForgotPassword /> }] },
   { element: <ContactLayout />, children: [{ path: '/contact', element: <Contact /> }] },
   {
     element: <PortalLayout />,

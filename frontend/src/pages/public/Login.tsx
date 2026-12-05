@@ -1,15 +1,16 @@
 import { useState, type FormEvent } from 'react'
-import { Link, Navigate, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { homeFor } from '../../auth/homeFor'
 import { useAuth } from '../../auth/useAuth'
 import { usePageTitle } from '../../hooks/usePageTitle'
-import { noop } from '../../lib/noop'
 import { wow } from '../../lib/wow'
 
 export default function Login() {
   usePageTitle('Sign In — TEK-UP Certified Students')
   const { user, ready, login } = useAuth()
   const navigate = useNavigate()
+  // Message passed by another page (e.g. "Password changed…" after a reset).
+  const notice = (useLocation().state as { message?: string } | null)?.message
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -22,8 +23,9 @@ export default function Login() {
     setBusy(true)
     setError('')
     try {
-      const u = await login(email, password)
-      navigate(homeFor(u.role), { replace: true })
+      const result = await login(email, password)
+      if ('setup' in result) navigate('/signup/authenticator', { state: { setup: result.setup } })
+      else navigate(homeFor(result.role), { replace: true })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Invalid email or password.')
       setPassword('')
@@ -54,6 +56,7 @@ export default function Login() {
                 <p>Use your TEK-UP credentials to continue.</p>
               </div>
 
+              {notice && !error && <div className="form-notice is-success">{notice}</div>}
               {error && <div className="login-error">{error}</div>}
 
               <div className="row">
@@ -72,7 +75,7 @@ export default function Login() {
                 <div className="col-lg-12">
                   <div className="login-row">
                     <label className="remember"><input type="checkbox" name="remember" /> <span>Remember me</span></label>
-                    <a href="#" onClick={noop} className="forgot">Forgot password?</a>
+                    <Link to="/forgot-password" className="forgot">Forgot password?</Link>
                   </div>
                 </div>
                 <div className="col-lg-12">

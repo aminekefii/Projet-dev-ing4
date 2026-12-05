@@ -42,3 +42,9 @@ export interface NewsImage {
   uploadedAt: string
 }
 
+/** Authenticator app setup: QR code (SVG data URI) and the key for manual entry. */
+export interface AuthenticatorSetup {
+  email: string
+  qrSvg: string
+  secret: string
+}

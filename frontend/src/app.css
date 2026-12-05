@@ -2,3 +2,11 @@
 .not-found { padding: 180px 0 120px; text-align: center; }
 .not-found .main-blue-button { display: inline-block; margin-top: 20px; }
 .modal-backdrop.show { opacity: 0.5; }
+
+/* Authenticator app setup */
+.authenticator-steps { padding-left: 20px; margin-top: 16px; }
+.authenticator-steps li { margin-bottom: 6px; }
+.authenticator-qr { text-align: center; margin-bottom: 12px; }
+.authenticator-qr img { background: #fff; padding: 8px; border-radius: 8px; border: 1px solid #e3e3e3; }
+.authenticator-key { font-size: 13px; text-align: center; }
+.authenticator-key code { display: block; margin-top: 4px; font-size: 14px; letter-spacing: 1px; word-break: break-all; }

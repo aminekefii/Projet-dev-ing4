@@ -54,7 +54,7 @@ async function result<T>(res: Response): Promise<T> {
     const message = typeof detail === 'string' ? detail
       : res.status === 413 ? 'The file is too large (max 5 MB).'
       : res.status >= 500 ? UNREACHABLE : `Request failed (${res.status}).`
-    throw new ApiError(res.status, message)
+    throw new ApiError(res.status, message, data)
   }
   return data as T
 }

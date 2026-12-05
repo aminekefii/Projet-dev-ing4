@@ -30,8 +30,8 @@ export default function Signup() {
     }
     setBusy(true)
     try {
-      const u = await register({ firstname, lastname, email, password })
-      navigate(homeFor(u.role), { replace: true })
+      const setup = await register({ firstname, lastname, email, password })
+      navigate('/signup/authenticator', { replace: true, state: { setup } })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sign up failed. Please try again.')
       setPassword('')

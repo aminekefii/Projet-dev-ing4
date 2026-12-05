@@ -1,6 +1,6 @@
 import { ApiError, isApiError } from './errors'
 import { request } from './http'
-import type { PublicUser } from './types'
+import type { AuthenticatorSetup, PublicUser } from './types'
 
 // Sign up, sign in, sign out and the current session: all on Django (/api/auth/).
 
@@ -8,16 +8,49 @@ export interface SignupForm { firstname: string; lastname: string; email: string
 
 export const MIN_PASSWORD = 8
 
-export async function login(email: string, password: string): Promise<PublicUser> {
+/** A student who has not set up the authenticator app yet gets its setup instead of a session. */
+export type LoginResult = PublicUser | { setup: AuthenticatorSetup }
+
+export async function login(email: string, password: string): Promise<LoginResult> {
   if (email.trim() === '' || password === '') throw new ApiError(400, 'Please enter both email and password.')
-  return request<PublicUser>('POST', '/api/auth/login/', { email: email.trim(), password })
+  try {
+    return await request<PublicUser>('POST', '/api/auth/login/', { email: email.trim(), password })
+  } catch (e) {
+    const setup = isApiError(e, 409) ? (e.data as { setup?: AuthenticatorSetup } | null)?.setup : undefined
+    if (setup) return { setup }
+    throw e
+  }
 }
 
-/** Creates a student account in Django and signs it in. */
-export async function register(form: SignupForm): Promise<PublicUser> {
-  return request<PublicUser>('POST', '/api/auth/register/', {
+/** Creates a student account; it is signed in once the authenticator code is confirmed. */
+export async function register(form: SignupForm): Promise<AuthenticatorSetup> {
+  const data = await request<{ setup: AuthenticatorSetup }>('POST', '/api/auth/register/', {
     firstname: form.firstname.trim(), lastname: form.lastname.trim(), email: form.email.trim(), password: form.password,
   })
+  return data.setup
+}
+
+/** The setup still pending in this browser (page refreshed), or null. */
+export async function pendingSetup(): Promise<AuthenticatorSetup | null> {
+  try {
+    return (await request<{ setup: AuthenticatorSetup }>('GET', '/api/auth/authenticator/setup/')).setup
+  } catch (e) {
+    if (isApiError(e, 404)) return null
+    throw e
+  }
+}
+
+/** Checks the 6-digit code of the new authenticator and signs in. */
+export async function confirmAuthenticator(code: string): Promise<PublicUser> {
+  return request<PublicUser>('POST', '/api/auth/authenticator/confirm/', { code: code.trim() })
+}
+
+/** New password with the authenticator code. Returns the success message. */
+export async function resetPassword(email: string, code: string, password: string): Promise<string> {
+  const data = await request<{ message: string }>('POST', '/api/auth/password-reset/', {
+    email: email.trim(), code: code.trim(), password,
+  })
+  return data.message
 }
 
 export async function logout(): Promise<void> {
