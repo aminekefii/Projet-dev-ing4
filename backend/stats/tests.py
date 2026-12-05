@@ -134,3 +134,18 @@ class StatsApiTests(APITestCase):
     def test_visitor_is_refused_everywhere(self):
         for url in (DASHBOARD, ADMIN_DASHBOARD, ADMIN_STATS):
             self.assertIn(self.client.get(url).status_code, (401, 403))
+
+    def test_superuser_is_not_a_student(self):
+        User.objects.create_superuser(email='root@x.de', password='blue-falcon-42', first_name='R', last_name='T')
+        self.assertEqual(self.get(self.admin, ADMIN_DASHBOARD).json()['students'], 2)
+
+
+class BarTests(APITestCase):
+    def test_bar_pct_rounds_halves_up(self):
+        from .services import bar_pct
+
+        # Comme Math.round dans l'ancienne version : 12,5 % -> 13, 2,5 % -> 3.
+        self.assertEqual(bar_pct(1, 8), 13)
+        self.assertEqual(bar_pct(1, 40), 3)
+        self.assertEqual(bar_pct(0, 1), 0)
+        self.assertEqual(bar_pct(4, 4), 100)

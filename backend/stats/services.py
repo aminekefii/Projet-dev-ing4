@@ -45,12 +45,17 @@ def admin_dashboard():
     }
 
 
+def bar_pct(count, highest):
+    """Largeur de la barre en %, arrondie au-dessus pour les demis (comme Math.round, pas l'arrondi bancaire)."""
+    return int(100 * count / highest + 0.5)
+
+
 def top_certifications():
     rows = list(Certification.objects.annotate(count=Count('enrolments')).order_by('-count', 'code')[:TOP_SIZE])
     highest = max(1, rows[0].count if rows else 0)
     return [
         {'code': c.code, 'name': c.name, 'provider': c.provider, 'count': c.count,
-         'barPct': round(100 * c.count / highest)}
+         'barPct': bar_pct(c.count, highest)}
         for c in rows
     ]
 

@@ -38,4 +38,6 @@ class UserAdmin(BaseUserAdmin):
 @admin.register(Profile)
 class ProfileAdmin(admin.ModelAdmin):
     list_display = ('user', 'phone', 'address', 'photo', 'updated_at')
+    # La photo se change seulement par la page Profil (format vérifié, nom aléatoire, ancienne supprimée).
+    readonly_fields = ('photo',)
     search_fields = ('user__email', 'phone', 'address')

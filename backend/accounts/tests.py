@@ -161,6 +161,38 @@ class ProfileTests(APITestCase):
         self.assertEqual((r.status_code, r.data['detail']), (400, 'Could not save your profile. Please try again.'))
         self.assertEqual(self.client.get(PROFILE).data['phone'], '123')
 
+    def test_update_missing_field_keeps_stored_value(self):
+        self.post(PROFILE, {'phone': '123', 'address': 'Tunis'})
+        self.assertEqual(self.post(PROFILE, {'phone': '456'}).status_code, 200)
+        r = self.client.get(PROFILE)
+        self.assertEqual((r.data['phone'], r.data['address']), ('456', 'Tunis'))
+
+    def test_update_rejects_non_string_field(self):
+        self.post(PROFILE, {'phone': '123', 'address': 'Tunis'})
+        r = self.post(PROFILE, {'phone': 123, 'address': 'Tunis'})
+        self.assertEqual((r.status_code, r.data['detail']), (400, 'Could not save your profile. Please try again.'))
+        self.assertEqual(self.client.get(PROFILE).data['phone'], '123')
+
+    def test_photo_file_removed_when_saving_profile_fails(self):
+        from unittest import mock
+
+        from django.db import DatabaseError
+
+        from .models import Profile
+
+        Profile.objects.get_or_create(user=self.student)
+        with mock.patch.object(Profile, 'save', side_effect=DatabaseError('boom')):
+            with self.assertRaises(DatabaseError):
+                self.upload(PNG)
+        self.assertEqual(default_storage.listdir('avatars')[1], [])
+
+    def test_django_admin_cannot_upload_photos(self):
+        from django.contrib import admin
+
+        from .models import Profile
+
+        self.assertIn('photo', admin.site._registry[Profile].readonly_fields)
+
     def test_photo_upload_and_replace_deletes_old(self):
         r = self.upload(PNG)
         self.assertEqual((r.status_code, r.data['message']), (200, 'Photo updated.'))

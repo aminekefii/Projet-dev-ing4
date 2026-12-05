@@ -138,14 +138,17 @@ class ProfileView(APIView):
         return Response(profile_json(request.user, profile))
 
     def post(self, request):
-        if not isinstance(request.data, dict):
+        data = request.data
+        # Un champ absent garde sa valeur ; un champ qui n'est pas du texte est refusé.
+        if not isinstance(data, dict) or any(k in data and not isinstance(data[k], str) for k in ('phone', 'address')):
             return error('Could not save your profile. Please try again.')
-        phone, address = text(request.data, 'phone'), text(request.data, 'address')
+        profile, _ = Profile.objects.get_or_create(user=request.user)
+        phone = text(data, 'phone') if 'phone' in data else profile.phone
+        address = text(data, 'address') if 'address' in data else profile.address
         if len(phone) > 50:
             return error('Phone number is too long (max 50 characters).')
         if len(address) > 255:
             return error('Address is too long (max 255 characters).')
-        profile, _ = Profile.objects.get_or_create(user=request.user)
         profile.phone, profile.address = phone, address
         profile.save()
         return Response({'message': 'Profile saved.'})
@@ -169,7 +172,14 @@ class ProfilePhotoView(APIView):
 
         profile, _ = Profile.objects.get_or_create(user=request.user)
         old = profile.photo.name
-        profile.photo.save(f'user_{request.user.id}_{int(time.time())}_{secrets.token_hex(4)}.{ext}', file, save=True)
+        try:
+            profile.photo.save(f'user_{request.user.id}_{int(time.time())}_{secrets.token_hex(4)}.{ext}', file,
+                               save=True)
+        except Exception:
+            # Fichier envoyé mais ligne non enregistrée : on retire le fichier pour ne pas laisser d'orphelin.
+            if profile.photo.name and profile.photo.name != old:
+                default_storage.delete(profile.photo.name)
+            raise
         if old:
             default_storage.delete(old)  # no error if it is already gone
         return Response({'message': 'Photo updated.'})
