@@ -50,3 +50,6 @@ class AuthenticatorAdmin(admin.ModelAdmin):
     search_fields = ('user__email',)
     exclude = ('secret', 'last_used_step')
     readonly_fields = ('user', 'confirmed_at', 'created_at')
+
+    def has_add_permission(self, request):
+        return False  # created by the sign-up / sign-in flow only

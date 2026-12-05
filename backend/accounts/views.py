@@ -74,17 +74,25 @@ class RegisterView(APIView):
 
 
 PENDING = 'pending_setup_user'
+# A setup left unfinished (shared computer) cannot be picked up by the next person after this delay.
+SETUP_MINUTES = 15
 
 
 def begin_setup(request, user):
     """Starts (or resumes) the authenticator setup of this user in this browser session."""
-    request.session[PENDING] = user.id
+    request.session.cycle_key()  # new session key: a cookie planted earlier cannot follow the setup
+    request.session[PENDING] = {'user': user.id, 'at': int(timezone.now().timestamp())}
     return totp.setup_payload(totp.start_setup(user))
 
 
 def pending_user(request):
-    user_id = request.session.get(PENDING)
-    return User.objects.filter(pk=user_id, is_active=True).first() if user_id else None
+    pending = request.session.get(PENDING)
+    if not isinstance(pending, dict):
+        return None
+    if timezone.now().timestamp() - pending.get('at', 0) > SETUP_MINUTES * 60:
+        request.session.pop(PENDING, None)
+        return None
+    return User.objects.filter(pk=pending.get('user'), is_active=True).first()
 
 
 class AuthenticatorSetupView(APIView):
@@ -140,6 +148,7 @@ class LoginView(APIView):
             return Response({'detail': 'Set up your authenticator app to finish signing in.',
                              'setup': begin_setup(request, user)}, status=status.HTTP_409_CONFLICT)
         login(request, user)
+        request.session.pop(PENDING, None)  # an unfinished setup of someone else ends here
         return Response(UserSerializer(user).data)
 
 

@@ -8,7 +8,7 @@ from django.test import TestCase
 from rest_framework.test import APIClient, APITestCase
 from django.utils import timezone
 
-from . import totp
+from . import totp, views
 from .models import Authenticator, User
 
 
@@ -294,3 +294,70 @@ class PasswordResetTests(ApiCase):
         self.assertEqual(other.get(ME).status_code, 200)
         self.assertEqual(self.reset().status_code, 200)
         self.assertEqual(other.get(ME).status_code, 403)
+
+
+class ReviewFixTests(ApiCase):
+    """Final review: per-IP limit behind nginx, concurrent codes, expiring setup, admin add form."""
+
+    def test_throttle_uses_the_address_nginx_adds(self):
+        # nginx appends the real address last; whatever the client put before it must not change the bucket.
+        codes = [self.client.post(CONFIRM, {'code': '123456'}, format='json',
+                                  HTTP_X_CSRFTOKEN=self.client.cookies['csrftoken'].value,
+                                  HTTP_X_FORWARDED_FOR=f'{i}.1.1.1, 10.0.0.9').status_code for i in range(11)]
+        self.assertEqual(codes[10], 429)
+
+    def test_same_code_from_two_stale_copies_is_accepted_once(self):
+        user = make_user('race@tek-up.de')
+        auth = confirmed_authenticator(user)
+        first, second = Authenticator.objects.get(pk=auth.pk), Authenticator.objects.get(pk=auth.pk)
+        code = pyotp.TOTP(auth.secret).now()
+        self.assertEqual(totp.check_code(first, code), 'ok')
+        self.assertEqual(totp.check_code(second, code), 'wrong')
+
+    def test_wrong_codes_from_stale_copies_all_count(self):
+        user = make_user('race@tek-up.de')
+        auth = confirmed_authenticator(user)
+        copies = [Authenticator.objects.get(pk=auth.pk) for _ in range(3)]
+        for copy in copies:
+            totp.check_code(copy, 'abcdef')
+        auth.refresh_from_db()
+        self.assertEqual(auth.failed_attempts, 3)
+
+    def test_pending_setup_expires(self):
+        r = self.post(REGISTER, SIGNUP)
+        secret = r.data['setup']['secret']
+        session = self.client.session
+        session[views.PENDING]['at'] -= (views.SETUP_MINUTES * 60 + 1)
+        session.save()
+        self.assertEqual(self.client.get(SETUP).status_code, 404)
+        r = self.post(CONFIRM, {'code': pyotp.TOTP(secret).now()})
+        self.assertEqual((r.status_code, r.data['detail']), (400, EXPIRED))
+
+    def test_successful_sign_in_drops_an_abandoned_setup(self):
+        student = make_user('left@tek-up.de')
+        student.groups.add(Group.objects.get(name='student'))
+        self.assertEqual(self.post('/api/auth/login/', {'email': 'left@tek-up.de', 'password': 'blue-falcon-42'}).status_code, 409)
+        User.objects.create_superuser('root@tek-up.de', 'blue-falcon-42')
+        self.assertEqual(self.post('/api/auth/login/', {'email': 'root@tek-up.de', 'password': 'blue-falcon-42'}).status_code, 200)
+        self.assertEqual(self.client.get(SETUP).status_code, 404)
+
+    def test_starting_a_setup_changes_the_session_key(self):
+        session = self.client.session
+        session['visited'] = True
+        session.save()
+        before = self.client.cookies['sessionid'].value
+        self.post(REGISTER, SIGNUP)
+        self.assertNotEqual(self.client.cookies['sessionid'].value, before)
+
+    def test_admin_cannot_add_an_authenticator_by_hand(self):
+        from django.contrib import admin
+        from django.test import RequestFactory
+        from .admin import AuthenticatorAdmin
+        request = RequestFactory().get('/')
+        request.user = User.objects.create_superuser('root@tek-up.de', 'blue-falcon-42')
+        self.assertFalse(AuthenticatorAdmin(Authenticator, admin.site).has_add_permission(request))
+
+    def test_throttle_counter_is_shared_by_all_workers(self):
+        # gunicorn runs 3 processes: a per-process memory cache would allow about 30 tries a minute.
+        from django.conf import settings
+        self.assertEqual(settings.CACHES['default']['BACKEND'], 'django.core.cache.backends.db.DatabaseCache')

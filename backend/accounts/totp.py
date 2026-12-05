@@ -9,6 +9,7 @@ from datetime import timedelta
 import pyotp
 import qrcode
 import qrcode.image.svg
+from django.db import transaction
 from django.utils import timezone
 
 from .models import Authenticator
@@ -43,8 +44,20 @@ def setup_payload(auth):
 
 
 def check_code(auth, code, now=None):
-    """'ok', 'wrong' or 'locked'. Accepts the current 30 s step and its neighbours, never a used step."""
-    now = now or timezone.now()
+    """'ok', 'wrong' or 'locked'. Accepts the current 30 s step and its neighbours, never a used step.
+
+    Works on the row locked in the database (not the copy passed in), so requests sent at the same
+    moment are checked one after the other: a code is used once and every wrong code is counted.
+    """
+    with transaction.atomic():
+        row = Authenticator.objects.select_for_update().get(pk=auth.pk)
+        result = _check(row, code, now or timezone.now())
+    for field in ('last_used_step', 'failed_attempts', 'locked_until'):
+        setattr(auth, field, getattr(row, field))
+    return result
+
+
+def _check(auth, code, now):
     if auth.locked_until and now < auth.locked_until:
         return 'locked'
     code = ''.join(str(code or '').split())

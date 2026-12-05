@@ -157,6 +157,7 @@ Project_v2/
     - Students who have no authenticator yet (the demo users, older accounts) get the same page once, at their next sign-in. Admins never do.
     - "Forgot password?" works (`/forgot-password`): email + code from the app + new password. Other open sessions of that student are signed out.
     - Codes: `pyotp` (TOTP, 30 s), QR code drawn by `qrcode` as SVG. A code works once; 5 wrong codes lock the account's codes for 15 minutes; at most 10 tries a minute per address.
+    - An unfinished setup (QR code page left open) expires after 15 minutes and ends when someone else signs in on that browser. The per-address limit is counted in a database cache shared by the 3 gunicorn workers (`createcachetable` runs at start).
     - Lost phone: an admin deletes the student's row in Django admin → *Authenticators* (the student scans a new QR code at the next sign-in) and can set a new password on the user.
 
 ### File storage

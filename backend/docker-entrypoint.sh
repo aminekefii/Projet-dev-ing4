@@ -21,6 +21,7 @@ else:
 PY
 
 python manage.py migrate --noinput
+python manage.py createcachetable  # shared cache (sign-in code limits)
 python manage.py collectstatic --noinput
 python manage.py setup_storage
 

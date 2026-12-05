@@ -78,6 +78,15 @@ INSTALLED_APPS = [
 
 AUTH_USER_MODEL = 'accounts.User'
 
+# Cache in the database, shared by every gunicorn worker: the per-address limit on authenticator
+# codes counts all requests, not one worker's share. The table comes from `manage.py createcachetable`.
+CACHES = {
+    'default': {
+        'BACKEND': 'django.core.cache.backends.db.DatabaseCache',
+        'LOCATION': 'django_cache',
+    },
+}
+
 REST_FRAMEWORK = {
     # Session cookies: React and Django are served from the same origin (Nginx / Vite proxy).
     'DEFAULT_AUTHENTICATION_CLASSES': ['rest_framework.authentication.SessionAuthentication'],
@@ -85,6 +94,8 @@ REST_FRAMEWORK = {
     'DEFAULT_RENDERER_CLASSES': ['rest_framework.renderers.JSONRenderer'],
     # Authenticator codes (confirm, password reset): at most 10 tries per minute from one address.
     'DEFAULT_THROTTLE_RATES': {'authenticator': '10/min'},
+    # One proxy (nginx) in front of Django: what the client writes in X-Forwarded-For is ignored.
+    'NUM_PROXIES': 1,
 }
 
 MIDDLEWARE = [
