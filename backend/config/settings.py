@@ -192,11 +192,6 @@ MAILERS = {
 COURSE_MEDIA_ROOT = Path(os.environ.get('DJANGO_COURSE_MEDIA_ROOT', BASE_DIR / 'media' / 'courses'))
 COURSE_MEDIA_ACCEL = env_bool('COURSE_MEDIA_ACCEL', False)
 
-# Public uploads (news images): saved through Django's storage, served at /media/.
-# Must stay outside COURSE_MEDIA_ROOT, otherwise the protected videos would become public.
-# Local folder for now; SeaweedFS / S3 later is a STORAGES setting, no code change.
-MEDIA_ROOT = Path(os.environ.get('DJANGO_MEDIA_ROOT', BASE_DIR / 'media' / 'public'))
-MEDIA_URL = '/media/'
 
 
 # ---------- Stockage S3 (SeaweedFS en Docker, S3 hébergé en production) ----------
@@ -223,7 +218,7 @@ _s3 = {
     'querystring_auth': False,
     'file_overwrite': False,
 }
-STORAGES = {
+S3_STORAGES = {
     # .url() donne l'adresse publique : <S3_PUBLIC_URL>/tekup-media/<clé>
     'default': {'BACKEND': 'storages.backends.s3.S3Storage', 'OPTIONS': {
         **_s3, 'bucket_name': S3_MEDIA_BUCKET,
@@ -231,8 +226,8 @@ STORAGES = {
     }},
     # Jamais d'URL directe : les vidéos passent par courses.storage.signed_video_url.
     'courses': {'BACKEND': 'storages.backends.s3.S3Storage', 'OPTIONS': {**_s3, 'bucket_name': S3_COURSES_BUCKET}},
-    'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'},
 }
+STORAGES = {**S3_STORAGES, 'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'}}
 # Les tests n'ont jamais besoin de SeaweedFS.
 if len(sys.argv) > 1 and sys.argv[1] == 'test':
     STORAGES['default'] = {'BACKEND': 'django.core.files.storage.InMemoryStorage'}

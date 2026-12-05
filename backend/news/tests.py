@@ -1,4 +1,3 @@
-import re
 from io import StringIO
 import shutil
 import tempfile
@@ -11,7 +10,7 @@ from django.contrib.auth.models import Group
 from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
-from django.test import SimpleTestCase, override_settings
+from django.test import SimpleTestCase
 from django.utils import timezone
 from rest_framework.test import APIClient, APITestCase
 
@@ -28,20 +27,11 @@ JPEG = b'\xff\xd8\xff\xe0'
 GIF = b'GIF89a'
 WEBP = b'RIFF\x00\x00\x00\x00WEBPVP8 '
 
-TEMP_MEDIA = tempfile.mkdtemp(prefix='news-tests-')
-
-
 def image(head=PNG, size=100, filename='photo.png'):
     return SimpleUploadedFile(filename, head + b'\x00' * (size - len(head)), content_type='image/png')
 
 
-@override_settings(MEDIA_ROOT=TEMP_MEDIA)
 class NewsTests(APITestCase):
-    @classmethod
-    def tearDownClass(cls):
-        super().tearDownClass()
-        shutil.rmtree(TEMP_MEDIA, ignore_errors=True)
-
     def setUp(self):
         self.client = APIClient(enforce_csrf_checks=True)
         self.client.get('/api/auth/csrf/')
@@ -121,7 +111,8 @@ class NewsTests(APITestCase):
         self.assertEqual([i['id'] for i in r.data], [new.id, old.id])
         self.assertEqual(set(r.data[0]), {'id', 'name', 'url', 'sizeBytes', 'uploadedAt'})
         self.assertEqual(r.data[0]['name'], Path(new.image.name).name)
-        self.assertTrue(r.data[0]['url'].startswith('/media/news/'))
+        row = NewsImage.objects.get(pk=r.data[0]['id'])
+        self.assertEqual(r.data[0]['url'], default_storage.url(row.image.name))
 
     # --- delete ---
 
@@ -163,6 +154,16 @@ class NewsTests(APITestCase):
 
     # --- demo data ---
 
+    def test_seed_news_restores_missing_file(self):
+        # Ancienne installation : la ligne existe mais le fichier n'est pas (encore) dans le bucket.
+        call_command('seed_news', stdout=StringIO())
+        row = NewsImage.objects.order_by('id').first()
+        default_storage.delete(row.image.name)
+        self.assertFalse(default_storage.exists(row.image.name))
+        call_command('seed_news', stdout=StringIO())
+        self.assertTrue(default_storage.exists(row.image.name))
+        self.assertEqual(NewsImage.objects.count(), 8)
+
     def test_seed_news_is_idempotent(self):
         call_command('seed_news', stdout=StringIO())
         call_command('seed_news', stdout=StringIO())
@@ -189,11 +190,13 @@ class NewsTests(APITestCase):
 
 
 class MediaSettingsTests(SimpleTestCase):
-    def test_course_videos_not_public(self):
-        # Everything under MEDIA_ROOT is public (/media/...); the protected course videos must live outside it.
-        media = Path(settings.MEDIA_ROOT).resolve()
-        courses = Path(settings.COURSE_MEDIA_ROOT).resolve()
-        self.assertNotEqual(media, courses)
-        self.assertNotIn(media, courses.parents)
-        self.assertEqual(settings.MEDIA_URL, '/media/')
-        self.assertTrue(re.match(r'.*[\\/]media[\\/]public$', str(media)))
+    def test_public_files_link_to_the_media_bucket(self):
+        from storages.backends.s3 import S3Storage
+
+        media = S3Storage(**settings.S3_STORAGES['default']['OPTIONS'])
+        self.assertEqual(media.url('news/a.png'), 'http://localhost:8333/tekup-media/news/a.png')
+
+    def test_course_files_are_in_the_private_bucket(self):
+        options = settings.S3_STORAGES['courses']['OPTIONS']
+        self.assertEqual(options['bucket_name'], 'tekup-courses')
+        self.assertNotIn('custom_domain', options)  # jamais d'URL publique pour les vidéos

@@ -2,7 +2,7 @@ import { request, upload } from './http'
 import type { PublicUser } from './types'
 
 // Profile: everything comes from Django (/api/auth/profile/, students only). The photo is a URL ready for an <img>
-// (served from /media/ in dev and Docker, S3 storage later).
+// (public S3 bucket tekup-media).
 
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 

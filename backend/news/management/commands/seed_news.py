@@ -13,7 +13,7 @@ IMAGE_SUFFIXES = {'.jpg', '.jpeg', '.png', '.webp', '.gif'}
 
 
 class Command(BaseCommand):
-    help = 'Uploads the demo news photos into the configured storage (local folder or S3).'
+    help = 'Uploads the demo news photos into the public S3 bucket.'
 
     def handle(self, *args, **options):
         created = 0
@@ -21,7 +21,12 @@ class Command(BaseCommand):
         # Only image files: skips Thumbs.db, desktop.ini and other files the OS drops into folders.
         images = sorted(p for p in SEED_DIR.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_SUFFIXES)
         for i, path in enumerate(images):
-            if NewsImage.objects.filter(image=f'news/{path.name}').exists():
+            existing = NewsImage.objects.filter(image=f'news/{path.name}').first()
+            if existing:
+                # Ancienne installation : la ligne existe mais le fichier manque dans le bucket -> on le renvoie.
+                if not default_storage.exists(existing.image.name):
+                    with path.open('rb') as f:
+                        default_storage.save(existing.image.name, File(f))
                 continue
             news = NewsImage(size_bytes=path.stat().st_size)
             if default_storage.exists(f'news/{path.name}'):

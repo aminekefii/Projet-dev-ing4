@@ -37,7 +37,7 @@ export interface ContactMessage {
 export interface NewsImage {
   id: number
   name: string
-  url: string // from Django: /media/news/... in dev, a storage URL later
+  url: string // public S3 URL (tekup-media bucket)
   sizeBytes: number
   uploadedAt: string
 }

@@ -96,12 +96,9 @@ class AuthTests(APITestCase):
 
 # ---------- Profile ----------
 
-import shutil
-import tempfile
 
 from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import override_settings
 
 from courses.models import Certification, Enrolment
 
@@ -115,12 +112,6 @@ GIF = b'GIF89a' + b'\x00' * 20
 
 class ProfileTests(APITestCase):
     def setUp(self):
-        media = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, media, ignore_errors=True)
-        settings_override = override_settings(MEDIA_ROOT=media)
-        settings_override.enable()
-        self.addCleanup(settings_override.disable)
-
         self.student = User.objects.create_user('stu@tek-up.de', PASSWORD, first_name='Stu', last_name='Dent')
         self.client = APIClient(enforce_csrf_checks=True)
         self.client.get(CSRF)
@@ -177,7 +168,7 @@ class ProfileTests(APITestCase):
         first = self.student.profile.photo.name
         self.assertRegex(first, rf'^avatars/user_{self.student.id}_\d+_[0-9a-f]{{8}}\.png$')
         self.assertTrue(default_storage.exists(first))
-        self.assertTrue(self.client.get(PROFILE).data['photo'].endswith(first))
+        self.assertEqual(self.client.get(PROFILE).data['photo'], default_storage.url(first))
 
         self.upload(JPG, 'other.jpg')
         self.student.refresh_from_db()

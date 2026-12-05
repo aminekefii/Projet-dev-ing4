@@ -13,8 +13,6 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': { target: apiTarget },
-      // Uploaded files (news images) are served by Django in dev.
-      '/media': { target: apiTarget },
     },
   },
 })

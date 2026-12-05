@@ -66,7 +66,6 @@ services:
         condition: service_started
     volumes:
       - static:/app/staticfiles
-      - media:/app/media/public
       - ./backend/media/courses:/app/media/courses:ro
     restart: unless-stopped
 
@@ -80,7 +79,6 @@ services:
       - backend
     volumes:
       - static:/srv/static:ro
-      - media:/srv/media:ro
       - ./backend/media/courses:/srv/courses:ro
     restart: unless-stopped
 
@@ -105,4 +103,3 @@ volumes:
   pgdata:
   seaweed:
   static:
-  media:
