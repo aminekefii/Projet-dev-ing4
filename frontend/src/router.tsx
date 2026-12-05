@@ -27,7 +27,7 @@ import Signup from './pages/public/Signup'
 
 export const router = createBrowserRouter([
   {
-    // Any render crash (e.g. hand-edited demo data) lands here instead of a blank page.
+    // Any render crash lands here instead of a blank page.
     errorElement: <RouteError />,
     children: [
   { element: <PublicLayout />, children: [{ path: '/', element: <Home /> }, { path: '/login', element: <Login /> }, { path: '/signup', element: <Signup /> }] },

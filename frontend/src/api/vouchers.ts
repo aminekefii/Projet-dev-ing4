@@ -1,5 +1,4 @@
 import { formatDate } from '../lib/format'
-import { refreshMirror } from './certifications'
 import { request as http } from './http'
 import type { Certification, VoucherStatus } from './types'
 
@@ -16,10 +15,7 @@ export interface ReadyCourse {
 }
 
 export async function listReady(): Promise<ReadyCourse[]> {
-  const rows = await http<ReadyCourse[]>('GET', '/api/vouchers/')
-  // Le tableau de bord lit encore le mock : on y recopie les inscriptions (obtenues comprises).
-  try { await refreshMirror() } catch { /* best effort */ }
-  return rows
+  return http<ReadyCourse[]>('GET', '/api/vouchers/')
 }
 
 /** 403 when not enrolled, below 100 % or white test not passed; 404 unknown certification. */
