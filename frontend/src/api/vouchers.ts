@@ -70,9 +70,12 @@ function buildMailto(email: string, studentName: string, certName: string): Vouc
 
 /** approve needs the logged-in admin's own password, checked by Django in this same request (400 when wrong).
  * `row` gives the student and certification for the mailto after an approval. */
+export async function setStatus(id: number, action: 'approve', adminPassword: string, row: AdminVoucherRow): Promise<{ mailto: VoucherMailto | null }>
+export async function setStatus(id: number, action: VoucherAction, adminPassword?: string, row?: AdminVoucherRow): Promise<{ mailto: VoucherMailto | null }>
 export async function setStatus(
   id: number, action: VoucherAction, adminPassword = '', row?: AdminVoucherRow,
 ): Promise<{ mailto: VoucherMailto | null }> {
+  if (action === 'approve' && !row) throw new Error('setStatus: approve needs the row.')
   await http<unknown>('POST', `/api/vouchers/admin/${id}/`, action === 'approve' ? { action, password: adminPassword } : { action })
   if (action !== 'approve' || !row) return { mailto: null }
   const name = [row.student.firstname, row.student.lastname].filter(Boolean).join(' ') || row.student.email

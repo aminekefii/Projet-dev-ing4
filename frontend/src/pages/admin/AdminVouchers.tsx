@@ -50,7 +50,7 @@ export default function AdminVouchers() {
       setMailto(r.mailto ? { flash: action, value: r.mailto } : null)
       setParams({ flash: action }) // the filter is dropped, as v1
     } catch (err) {
-      if (isApiError(err, 400)) setParams({ flash: 'bad_password' })
+      if (action === 'approve' && isApiError(err, 400) && err.message.startsWith('Incorrect admin password')) setParams({ flash: 'bad_password' })
       else setActionError(err instanceof Error ? err.message : 'Something went wrong.')
     } finally {
       setApproveTarget(null)

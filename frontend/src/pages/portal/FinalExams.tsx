@@ -117,7 +117,6 @@ export default function FinalExams() {
                             <span>Pass the white test first</span>
                             <span className="wt-btn-arrow" aria-hidden="true">→</span>
                           </Link>
-                          {voucher === 'rejected' && <span className="fe-row__note">Previous request was declined.</span>}
                         </>
                       ) : (
                         <>
@@ -125,9 +124,9 @@ export default function FinalExams() {
                             <span>{voucher === 'rejected' ? 'Request again' : 'Request voucher'}</span>
                             <span className="wt-btn-arrow" aria-hidden="true">→</span>
                           </button>
-                          {voucher === 'rejected' && <span className="fe-row__note">Previous request was declined.</span>}
                         </>
                       )}
+                      {voucher === 'rejected' && <span className="fe-row__note">Previous request was declined.</span>}
                     </div>
                   </li>
                 ))}
