@@ -94,22 +94,6 @@ export interface NewsImage {
   uploadedAt: string
 }
 
-export interface Question {
-  question: string
-  choices: Record<Choice, string>
-  answer: Choice
-}
-
-export interface WhiteTestState {
-  userId: number
-  certId: number
-  certCode: string
-  startedAt: number // epoch ms
-  currentQ: number // 0-based
-  answers: (Choice | null)[]
-  submitted: boolean
-}
-
 export interface Tables {
   users: User[]
   profiles: Profile[]
@@ -121,7 +105,6 @@ export interface Tables {
   voucherRequests: VoucherRequest[]
   contactMessages: ContactMessage[]
   news: NewsImage[]
-  whiteTests: WhiteTestState[]
 }
 export type TableName = keyof Tables
 

@@ -1,6 +1,6 @@
-import type { Certification, CourseSection, CourseVideo, DbState, NewsImage, Question, Choice } from './types'
+import type { Certification, CourseSection, CourseVideo, DbState, NewsImage } from './types'
 
-export const DB_VERSION = 1
+export const DB_VERSION = 2
 
 // 40 rows from tekup.sql lines 75-114, same order → ids 1..40.
 const CERT_ROWS: [code: string, name: string, provider: string, category: Certification['category'], description: string][] = [
@@ -69,20 +69,6 @@ const NEWS_FILES: [string, number][] = [
   ['696126321_995625282812347_2742271832016498348_n.jpg', 690891],
 ]
 
-const q = (question: string, a: string, b: string, c: string, d: string, answer: Choice): Question =>
-  ({ question, choices: { A: a, B: b, C: c, D: d }, answer })
-
-/** INV §3, verbatim. Keyed by certification code. */
-export const QUESTION_BANKS: Record<string, Question[]> = {
-  PCAP: [
-    q('What is the correct way to print "Hello" in Python?', 'echo("Hello")', 'print("Hello")', 'printf("Hello")', 'show("Hello")', 'B'),
-    q('Which symbol is used for comments in Python?', '//', '<!-- -->', '#', '**', 'C'),
-    q('What is the result of 2 + 3 in Python?', '5', '23', '6', 'Error', 'A'),
-    q('Which data type is used for text in Python?', 'int', 'float', 'str', 'bool', 'C'),
-    q('Which keyword is used to create a function in Python?', 'func', 'define', 'function', 'def', 'D'),
-  ],
-}
-
 const daysAgo = (n: number): string => new Date(Date.now() - n * 86_400_000).toISOString()
 
 export function seed(): DbState {
@@ -142,7 +128,6 @@ export function seed(): DbState {
         { id: 1, name: 'Sarra', surname: 'Ben Ali', email: 'sarra.benali@example.com', message: 'Hello,\nI would like to know when the next PCAP exam session is planned.\nThank you.', status: 'unread', submittedAt: daysAgo(2) },
       ],
       news,
-      whiteTests: [],
     },
   }
 }

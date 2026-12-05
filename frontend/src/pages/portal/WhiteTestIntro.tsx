@@ -25,12 +25,15 @@ export default function WhiteTestIntro() {
   if (!data) return <Loading />
 
   const cert = data.certification
+  const takeUrl = `/white-test/${cert.id}/take`
+  const left = data.inProgress?.remainingSeconds ?? 0
+  const timeLeft = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`
   const onStart = (e: FormEvent) => {
     e.preventDefault()
     void run(async () => {
       try {
         await whiteTest.start(cert.id)
-        navigate(`/white-test/${cert.id}/take`)
+        navigate(takeUrl)
       } catch (err) {
         setStartError(err instanceof Error ? err.message : 'Could not start the test.')
       }
@@ -65,12 +68,26 @@ export default function WhiteTestIntro() {
                     The white test is a final check of your knowledge before the official certification exam.
                   </p>
                   {startError && <Notice type="error" message={startError} />}
-                  <form onSubmit={onStart} style={{ marginTop: 16 }}>
-                    <button type="submit" className="wt-btn wt-btn--primary" disabled={busy}>
-                      <span>Start the test</span>
-                      <span className="wt-btn-arrow" aria-hidden="true">→</span>
-                    </button>
-                  </form>
+                  {data.inProgress ? (
+                    <form onSubmit={onStart} style={{ marginTop: 16 }}>
+                      <button type="button" className="wt-btn wt-btn--primary" disabled={busy} onClick={() => navigate(takeUrl)}>
+                        <span>Resume ({timeLeft} left)</span>
+                        <span className="wt-btn-arrow" aria-hidden="true">→</span>
+                      </button>
+                      <div style={{ marginTop: 12 }}>
+                        <button type="submit" className="wt-btn wt-btn--soft" disabled={busy}>
+                          <span>Start over</span>
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <form onSubmit={onStart} style={{ marginTop: 16 }}>
+                      <button type="submit" className="wt-btn wt-btn--primary" disabled={busy}>
+                        <span>Start the test</span>
+                        <span className="wt-btn-arrow" aria-hidden="true">→</span>
+                      </button>
+                    </form>
+                  )}
 
                   <div className="test-meta">
                     <div className="test-meta-card">

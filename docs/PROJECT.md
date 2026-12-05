@@ -87,7 +87,7 @@ Project_v2/
     - Nginx forwards `/api/` and `/django-admin/` to Django, serves the admin's CSS from `/static/` and news images from `/media/` (shared volumes), and sends course videos through the internal `/protected-media/` location once Django has checked the enrolment (X-Accel-Redirect, so seeking works).
     - The Django admin moved from `/admin/` to `/django-admin/` (local dev too): `/admin/...` are the React admin pages.
     - Settings come from environment variables (`.env`, see `.env.example`); with no `.env`, local dev is unchanged (SQLite, DEBUG on). With `DJANGO_DEBUG=false`, Django refuses to start without `DJANGO_SECRET_KEY`.
-    - On every start the backend waits for PostgreSQL, applies migrations, collects static files and, when `DJANGO_SEED_DEMO=true`, runs the four seed commands (they never create duplicates).
+    - On every start the backend waits for PostgreSQL, applies migrations, collects static files and, when `DJANGO_SEED_DEMO=true`, runs the seed commands (they never create duplicates).
     - Tests also pass on PostgreSQL: `docker compose run --rm -e DJANGO_SEED_DEMO=false backend python manage.py test`.
 
 11. **Student profile connected to Django** (accounts app, 2026-12-04)
@@ -96,6 +96,15 @@ Project_v2/
     - "Certifications earned" now counts the real earned enrolments (v1 always showed 0).
     - The "real format" check is shared by news and profile photos (`backend/config/uploads.py`).
     - Automated tests: `python manage.py test accounts` (9 profile tests).
+
+12. **White test connected to Django** (whitetest app, 2026-12-05)
+    - New `whitetest` app: question bank (`Question`, per certification, editable in the Django admin) and saved attempts (`Attempt` with its 5 drawn `AttemptItem`s). `python manage.py seed_questions` loads the 20 PCAP questions (running it twice adds nothing).
+    - **Random draw** (difference with v1, which asked every question in a fixed order): each test draws 5 random questions from the bank, in random order; the choices keep their order.
+    - **Timer on the server**: 10 minutes counted from the start, checked by Django on every request. A timed-out test is submitted with its unanswered questions wrong; a timed-out answer is not stored.
+    - **Resume**: leaving the page does not lose the test. The intro page shows "Resume (m:ss left)" and "Start over" while a test is open; "Start the test" otherwise. Starting again abandons the open test and draws a new one.
+    - The rules are the same as v1: the white test unlocks at 100 % progress, pass mark 70 %, a certification with no questions shows "No white test available yet." The result page shows the latest finished test.
+    - The mock white test code (question bank, saved state) was removed from the frontend; the mock database version went to 2 so old saved data resets.
+    - Automated tests: `python manage.py test whitetest`.
 
 ### File storage
 
@@ -165,6 +174,18 @@ Passwords follow Django's rules: at least 8 characters, not too common, not all 
 | POST | `/api/auth/profile/` | JSON `{phone, address}`, trimmed (empty clears). Too long (50 / 255 characters) or not a JSON object → 400 |
 | POST | `/api/auth/profile/photo/` | Multipart form, field `photo`. Replaces the photo (200). Too large / wrong format / no file → 400 |
 
+## White test API (students only)
+
+All URLs start with `/api/white-test/<certId>/`. Not enrolled or progress below 100 % → 403, unknown certification → 404.
+
+| Method | URL | What it does |
+|---|---|---|
+| GET | `/api/white-test/<id>/` | `{certification, questionCount, available, inProgress}`; `inProgress` is `null` or `{remainingSeconds}` |
+| POST | `/api/white-test/<id>/start/` | Draws 5 questions and starts the timer (`{}`). No questions for this certification → 400 |
+| GET | `/api/white-test/<id>/current/` | `{status: 'none'}`, `{status: 'submitted'}`, or `{status: 'question', index, total, question, choices, selected, remainingSeconds}` |
+| POST | `/api/white-test/<id>/answer/` | Body `{choice}` (A to D). Returns `{status: 'next'}` or `{status: 'submitted'}`. No choice → 400, no test → 404 |
+| GET | `/api/white-test/<id>/result/` | `{certification, correct, total, pct, passed, items}` for the latest finished test. None yet → 404 |
+
 ## How to run
 
 **Frontend**
@@ -187,6 +208,7 @@ python manage.py seed_demo_users       # first time: demo accounts from frontend
 python manage.py seed_courses          # then: certifications, courses, demo enrolments
 python manage.py seed_messages         # demo contact message
 python manage.py seed_news             # demo news photos
+python manage.py seed_questions        # PCAP white test questions
 python manage.py createsuperuser       # optional: your own admin account
 python manage.py runserver             # http://127.0.0.1:8000  (admin panel: /django-admin/)
 python manage.py test                  # run the tests
@@ -212,5 +234,5 @@ docker compose down                    # stop (add -v to also delete the databas
 
 ## Next steps
 
-- Move the other features from the mock API to Django, one by one. Still on the mock: white test and vouchers (teammate branch `feature/t3-exams-vouchers`), stats (last, once everything else is on Django).
+- Move the other features from the mock API to Django, one by one. Still on the mock: vouchers (teammate branch `feature/t3-exams-vouchers`), stats (last, once everything else is on Django).
 - Add SeaweedFS to `docker-compose.yml` and move news images and course videos to S3 storage.
