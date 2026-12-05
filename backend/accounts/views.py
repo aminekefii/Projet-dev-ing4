@@ -2,7 +2,9 @@ import secrets
 import time
 
 from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth import password_validation
 from django.contrib.auth.models import Group
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import UploadedFile
 from django.db import transaction
@@ -139,6 +141,36 @@ class LoginView(APIView):
                              'setup': begin_setup(request, user)}, status=status.HTTP_409_CONFLICT)
         login(request, user)
         return Response(UserSerializer(user).data)
+
+
+@method_decorator(csrf_protect, name='dispatch')
+class PasswordResetView(APIView):
+    """POST /api/auth/password-reset/ {email, code, password} : new password with the authenticator code."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'authenticator'
+    FAILED = 'The email or code is not correct.'
+
+    def post(self, request):
+        password = request.data.get('password')
+        password = password if isinstance(password, str) else ''
+        # 1. Password rules first, the same for everyone: never reveals an account, never uses up a code.
+        try:
+            password_validation.validate_password(password)
+        except DjangoValidationError as e:
+            return error(e.messages[0])
+        # 2. Active account with a confirmed authenticator, 3. right code: one message for every failure.
+        email = request.data.get('email')
+        user = User.objects.filter(email__iexact=email.strip(), is_active=True).first() if isinstance(email, str) else None
+        if user is None or not totp.has_confirmed(user):
+            return error(self.FAILED)
+        if totp.check_code(user.authenticator, request.data.get('code')) != 'ok':
+            return error(self.FAILED)
+        # 4. New password: other sessions of this user stop working (their session hash no longer matches).
+        user.set_password(password)
+        user.save(update_fields=['password'])
+        return Response({'message': 'Password changed. Sign in with your new password.'})
 
 
 class LogoutView(APIView):

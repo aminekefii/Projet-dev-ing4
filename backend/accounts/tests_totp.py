@@ -217,3 +217,80 @@ class LoginSetupTests(ApiCase):
         r = self.login(password='wrong')
         self.assertEqual(r.status_code, 401)
         self.assertNotIn('setup', r.data)
+
+
+RESET = '/api/auth/password-reset/'
+RESET_FAILED = 'The email or code is not correct.'
+RESET_OK = 'Password changed. Sign in with your new password.'
+NEW_PASSWORD = 'green-otter-77'
+
+
+class PasswordResetTests(ApiCase):
+    def setUp(self):
+        super().setUp()
+        self.student = make_user('user1@tek-up.de')
+        self.student.groups.add(Group.objects.get(name='student'))
+        self.auth = confirmed_authenticator(self.student)
+
+    def code(self):
+        return pyotp.TOTP(self.auth.secret).now()
+
+    def reset(self, email='user1@tek-up.de', code=None, password=NEW_PASSWORD):
+        return self.post(RESET, {'email': email, 'code': code if code is not None else self.code(),
+                                 'password': password})
+
+    def password_is(self, password):
+        return User.objects.get(pk=self.student.pk).check_password(password)
+
+    def test_reset_with_valid_code_changes_password(self):
+        r = self.reset()
+        self.assertEqual((r.status_code, r.data['message']), (200, RESET_OK))
+        self.assertTrue(self.password_is(NEW_PASSWORD))
+        self.assertFalse(self.password_is('blue-falcon-42'))
+        self.assertEqual(self.client.get(ME).status_code, 403)
+
+    def test_reset_with_upper_case_email(self):
+        self.assertEqual(self.reset(email='USER1@Tek-Up.de').status_code, 200)
+
+    def test_reset_generic_error_cases(self):
+        nobody = self.reset(email='nobody@tek-up.de')
+        wrong = self.reset(code=self.wrong_code(self.auth.secret))
+        bare = make_user('bare@tek-up.de')
+        no_app = self.reset(email='bare@tek-up.de')
+        suspended = make_user('gone@tek-up.de')
+        gone_auth = confirmed_authenticator(suspended)
+        User.objects.filter(pk=suspended.pk).update(is_active=False)
+        inactive = self.reset(email='gone@tek-up.de', code=pyotp.TOTP(gone_auth.secret).now())
+        for r in (nobody, wrong, no_app, inactive):
+            self.assertEqual((r.status_code, r.data['detail']), (400, RESET_FAILED))
+        self.assertTrue(self.password_is('blue-falcon-42'))
+        self.assertTrue(User.objects.get(pk=bare.pk).check_password('blue-falcon-42'))
+        self.assertTrue(User.objects.get(pk=suspended.pk).check_password('blue-falcon-42'))
+
+    def test_reset_code_cannot_be_reused(self):
+        code = self.code()
+        self.assertEqual(self.reset(code=code).status_code, 200)
+        r = self.reset(code=code, password='red-panda-55')
+        self.assertEqual((r.status_code, r.data['detail']), (400, RESET_FAILED))
+        self.assertTrue(self.password_is(NEW_PASSWORD))
+
+    def test_reset_weak_password_is_refused_before_the_code(self):
+        code = self.code()
+        r = self.reset(code=code, password='123')
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('too short', r.data['detail'])
+        self.assertEqual(self.reset(code=code).status_code, 200)
+
+    def test_reset_locked_after_five_wrong_codes(self):
+        for _ in range(totp.MAX_ATTEMPTS):
+            self.reset(code=self.wrong_code(self.auth.secret))
+        r = self.reset()
+        self.assertEqual((r.status_code, r.data['detail']), (400, RESET_FAILED))
+        self.assertTrue(self.password_is('blue-falcon-42'))
+
+    def test_reset_ends_other_sessions(self):
+        other = APIClient()
+        other.force_login(self.student)
+        self.assertEqual(other.get(ME).status_code, 200)
+        self.assertEqual(self.reset().status_code, 200)
+        self.assertEqual(other.get(ME).status_code, 403)
