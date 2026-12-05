@@ -112,6 +112,27 @@ class CoursesTests(APITestCase):
         self.assertFalse(Enrolment.objects.exists())
         self.assertEqual(self.post(f'/api/certifications/{self.pcap.id}/cancel/').status_code, 400)
 
+    def test_cancel_blocked_by_pending_or_approved(self):
+        from vouchers.models import VoucherRequest
+        self.enrol()
+        for status in ('pending', 'approved'):
+            VoucherRequest.objects.all().delete()
+            VoucherRequest.objects.create(user=self.student, certification=self.pcap, status=status)
+            r = self.post(f'/api/certifications/{self.pcap.id}/cancel/')
+            self.assertEqual(r.status_code, 400)
+            self.assertEqual(r.data['detail'],
+                             "You have a voucher request for this certification, so it can't be cancelled.")
+            self.assertTrue(Enrolment.objects.exists())
+            self.assertTrue(VoucherRequest.objects.exists())
+
+    def test_cancel_with_rejected_request_deletes_it(self):
+        from vouchers.models import VoucherRequest
+        self.enrol()
+        VoucherRequest.objects.create(user=self.student, certification=self.pcap, status='rejected')
+        self.assertEqual(self.post(f'/api/certifications/{self.pcap.id}/cancel/').status_code, 200)
+        self.assertFalse(Enrolment.objects.exists())
+        self.assertFalse(VoucherRequest.objects.exists())
+
     # --- cours ---
 
     def test_course_404_and_403(self):

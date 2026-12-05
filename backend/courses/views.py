@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from django.conf import settings
+from django.db import transaction
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import status
@@ -9,6 +10,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.models import STUDENT
+
+from vouchers.models import APPROVED, PENDING, VoucherRequest
 
 from .models import Certification, CourseVideo, Enrolment, VideoProgress
 
@@ -142,10 +145,16 @@ class CancelView(APIView):
     permission_classes = [IsStudent]
 
     def post(self, request, cert_id):
-        deleted, _ = Enrolment.objects.filter(
-            user=request.user, certification_id=cert_id, status='in_progress').delete()
-        if not deleted:
+        enrolment = Enrolment.objects.filter(user=request.user, certification_id=cert_id, status='in_progress').first()
+        if enrolment is None:
             return error('That enrolment could not be cancelled.')
+        # Une demande de bon en attente ou approuvée bloque l'annulation ; une demande refusée est supprimée avec elle.
+        vouchers = VoucherRequest.objects.filter(user=request.user, certification_id=cert_id)
+        if vouchers.filter(status__in=[PENDING, APPROVED]).exists():
+            return error("You have a voucher request for this certification, so it can't be cancelled.")
+        with transaction.atomic():
+            vouchers.delete()
+            enrolment.delete()
         return flash('success', 'Enrolment cancelled.')
 
 
