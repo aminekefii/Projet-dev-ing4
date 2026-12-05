@@ -152,6 +152,12 @@ Project_v2/
     - `seed_questions` now also loads 20 PCEP questions (literals, operators, types, loops, lists, functions, exceptions); the test works like PCAP's: 5 random questions, 10 minutes, 70 % to pass.
     - Only **PCEP and PCAP** are open for enrolment; every other certification shows **Locked** in the catalog (AWS Cloud Practitioner was open before; a migration closed it once).
     - The demo seeding no longer resets "open for enrolment" on every start: what an admin ticks in the Django admin stays.
+19. **Authenticator app at sign-up and password reset** (2026-12-05)
+    - A new account ends on a QR code page (`/signup/authenticator`): the student scans it with Google or Microsoft Authenticator and types the 6-digit code; only then is the account signed in.
+    - Students who have no authenticator yet (the demo users, older accounts) get the same page once, at their next sign-in. Admins never do.
+    - "Forgot password?" works (`/forgot-password`): email + code from the app + new password. Other open sessions of that student are signed out.
+    - Codes: `pyotp` (TOTP, 30 s), QR code drawn by `qrcode` as SVG. A code works once; 5 wrong codes lock the account's codes for 15 minutes; at most 10 tries a minute per address.
+    - Lost phone: an admin deletes the student's row in Django admin → *Authenticators* (the student scans a new QR code at the next sign-in) and can set a new password on the user.
 
 ### File storage
 
@@ -175,8 +181,11 @@ MinIO was considered but its free edition is no longer maintained (GitHub reposi
 | Method | URL | What it does |
 |---|---|---|
 | GET | `/api/auth/csrf/` | Sets the `csrftoken` cookie. Call it once before any POST |
-| POST | `/api/auth/register/` | Body `firstname, lastname, email, password`. Creates a student and signs in (201). Email taken → 409 |
-| POST | `/api/auth/login/` | Body `email, password`. Signs in (200). Wrong details → 401 |
+| POST | `/api/auth/register/` | Body `firstname, lastname, email, password`. Creates a student, not signed in yet: 201 `{setup: {email, qrSvg, secret}}`. Email taken → 409 |
+| GET | `/api/auth/authenticator/setup/` | The setup still pending in this browser (200 `{setup}`), else 404 |
+| POST | `/api/auth/authenticator/confirm/` | Body `code`. Right code → signs in, returns the user (200). Wrong code, locked or no pending setup → 400. 10 tries/min |
+| POST | `/api/auth/login/` | Body `email, password`. Signs in (200). Wrong details → 401. Student without an authenticator → 409 `{detail, setup}` |
+| POST | `/api/auth/password-reset/` | Body `email, code, password`. New password (200 `{message}`), not signed in. Weak password → 400 with the rule; any other failure → 400 "The email or code is not correct." 10 tries/min |
 | POST | `/api/auth/logout/` | Signs out (204) |
 | GET | `/api/auth/me/` | The signed-in user (200), or 403 when nobody is signed in |
 | POST | `/api/auth/verify-password/` | Body `password`. 204 if it is the signed-in user's password, 400 if not |
