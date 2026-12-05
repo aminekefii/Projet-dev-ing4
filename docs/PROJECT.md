@@ -140,6 +140,14 @@ Project_v2/
     - Explained in detail in `../UML-proj-ing4/s3-storage-explained.md`.
     - Automated tests: `python manage.py test config courses` (storage, signed links, import).
 
+17. **Review fixes** (2026-12-05)
+    - Import: refuses two folders or videos that would get the same storage name, re-uploads subtitles whose text changed, deletes the files of videos removed from the course, reads old Windows (cp1252) subtitles.
+    - `setup_storage` creates a bucket only when it is missing; a refused access (wrong keys) stops the start instead of being hidden.
+    - Docker: storage and backend have healthchecks, so Django waits for the storage and Nginx waits for Django (no more 502 for a few seconds after a start). `S3_PUBLIC_URL` follows `S3_PORT` unless set. `/django-admin` without the slash works.
+    - Profile: a field not sent keeps its value, a non-text value is refused, the photo file is removed if saving fails, and the Django admin can no longer upload a photo (read-only there).
+    - An upload over Nginx's 20 MB limit shows "The file is too large (max 5 MB)." instead of "Request failed (413)."
+    - Statistics bars round halves up (12.5 % → 13 %), like v1.
+
 ### File storage
 
 Every uploaded file lives in S3 object storage, through Django's storage layer (`django-storages` + `boto3`):
@@ -298,12 +306,12 @@ In Git Bash on Windows, put `MSYS_NO_PATHCONV=1` in front and write the folder a
 | `DJANGO_SEED_DEMO` | `true`: create the demo accounts and data on start |
 | `WEB_PORT` | host port of the app (default 8088) |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | storage keys; private values required when `DJANGO_DEBUG=false` |
-| `S3_PUBLIC_URL` | address the browser uses for images and signed video links (`http://localhost:8333`) |
+| `S3_PORT` | host port of the storage, this PC only (default 8333) |
+| `S3_PUBLIC_URL` | address the browser uses for images and signed video links (default `http://localhost:<S3_PORT>`; `https://...` on a real server) |
 | `S3_MEDIA_BUCKET`, `S3_COURSES_BUCKET`, `S3_REGION` | bucket names (`tekup-media`, `tekup-courses`) and signing region |
 | `COURSE_LINK_SECONDS` | life of a signed video link (default 7200 = 2 hours) |
 
 ## Next steps
 
-- Fix the small issues left by the reviews (in progress).
 - White-test questions and course videos for the other certifications (videos: `import_course`).
 - Report and presentation.
