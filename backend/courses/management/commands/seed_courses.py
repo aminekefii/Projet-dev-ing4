@@ -49,7 +49,7 @@ CERTS = [
 ]
 
 MEDIA = {'PCEP': 'pcep', 'PCAP': 'pcap'}
-FEATURED = {'PCEP', 'PCAP', 'AWS-CLF'}  # les 3 ouvertes à l'inscription
+FEATURED = {'PCEP', 'PCAP'}  # ouvertes à l'inscription ; les autres sont « Locked »
 
 # (certif, titre de section, dossier, [(titre vidéo, nom de fichier, durée en s)])
 COURSES = [
@@ -67,10 +67,14 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         # 1. Certifications
         for code, name, provider, category, description in CERTS:
-            Certification.objects.update_or_create(code=code, defaults={
-                'name': name, 'provider': provider, 'category': category, 'description': description,
-                'media_path': MEDIA.get(code, ''), 'featured': code in FEATURED,
-            })
+            # Ouverture et dossier vidéo seulement à la création : ensuite, c'est le choix fait dans
+            # l'admin Django (ou par import_course) qui compte, même si la démo est relancée.
+            Certification.objects.update_or_create(
+                code=code,
+                defaults={'name': name, 'provider': provider, 'category': category, 'description': description},
+                create_defaults={'name': name, 'provider': provider, 'category': category, 'description': description,
+                                 'media_path': MEDIA.get(code, ''), 'featured': code in FEATURED},
+            )
         self.stdout.write(self.style.SUCCESS(f'{len(CERTS)} certifications'))
 
         # 2. Sections et vidéos

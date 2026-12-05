@@ -435,8 +435,24 @@ class SeedQuestionsTests(TestCase):
             for choice in (q.choice_a, q.choice_b, q.choice_c, q.choice_d):
                 self.assertTrue(choice.strip())
 
-    def test_seed_without_pcap_does_nothing(self):
+    def test_seed_adds_twenty_pcep_questions_once(self):
+        pcep, pcap = make_cert('PCEP'), make_cert('PCAP')
+        call_command('seed_questions', stdout=StringIO())
+        call_command('seed_questions', stdout=StringIO())
+        questions = Question.objects.filter(certification=pcep)
+        self.assertEqual(questions.count(), 20)
+        self.assertEqual(len(set(questions.values_list('text', flat=True))), 20)
+        for q in questions:
+            self.assertTrue(q.active)
+            self.assertIn(q.correct, 'ABCD')
+            choices = [q.choice_a, q.choice_b, q.choice_c, q.choice_d]
+            self.assertTrue(all(c.strip() for c in choices))
+            self.assertEqual(len(set(choices)), 4, q.text)
+        self.assertEqual(Question.objects.filter(certification=pcap).count(), 20)
+
+    def test_seed_without_certifications_does_nothing(self):
         out = StringIO()
         call_command('seed_questions', stdout=out)
         self.assertEqual(Question.objects.count(), 0)
         self.assertIn('PCAP', out.getvalue())
+        self.assertIn('PCEP', out.getvalue())

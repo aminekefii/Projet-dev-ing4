@@ -148,6 +148,11 @@ Project_v2/
     - An upload over Nginx's 20 MB limit shows "The file is too large (max 5 MB)." instead of "Request failed (413)."
     - Statistics bars round halves up (12.5 % → 13 %), like v1.
 
+18. **PCEP white test, only Python courses open** (2026-12-05)
+    - `seed_questions` now also loads 20 PCEP questions (literals, operators, types, loops, lists, functions, exceptions); the test works like PCAP's: 5 random questions, 10 minutes, 70 % to pass.
+    - Only **PCEP and PCAP** are open for enrolment; every other certification shows **Locked** in the catalog (AWS Cloud Practitioner was open before; a migration closed it once).
+    - The demo seeding no longer resets "open for enrolment" on every start: what an admin ticks in the Django admin stays.
+
 ### File storage
 
 Every uploaded file lives in S3 object storage, through Django's storage layer (`django-storages` + `boto3`):
@@ -274,7 +279,7 @@ python manage.py seed_demo_users       # first time: demo accounts from frontend
 python manage.py seed_courses          # then: certifications, courses, demo enrolments
 python manage.py seed_messages         # demo contact message
 python manage.py seed_news             # demo news photos
-python manage.py seed_questions        # PCAP white test questions
+python manage.py seed_questions        # PCAP and PCEP white test questions
 python manage.py createsuperuser       # optional: your own admin account
 python manage.py runserver             # http://127.0.0.1:8000  (admin panel: /django-admin/)
 python manage.py test                  # run the tests
@@ -313,5 +318,5 @@ In Git Bash on Windows, put `MSYS_NO_PATHCONV=1` in front and write the folder a
 
 ## Next steps
 
-- White-test questions and course videos for the other certifications (videos: `import_course`).
+- Open more certifications when their videos and white-test questions are ready (videos: `import_course`, questions and opening: Django admin).
 - Report and presentation.

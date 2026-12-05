@@ -173,3 +173,16 @@ class SeedCoursesTests(TestCase):
         call_command('seed_courses', stdout=StringIO())
         progress = dict(Enrolment.objects.filter(certification__code='PCAP').values_list('user__email', 'progress'))
         self.assertEqual(progress, {'user1@tek-up.de': 33, 'user2@tek-up.de': 100})  # 2 / 6 vidéos, puis toutes
+
+    def test_only_pcep_and_pcap_are_open(self):
+        call_command('seed_courses', stdout=StringIO())
+        self.assertEqual(set(Certification.objects.filter(featured=True).values_list('code', flat=True)),
+                         {'PCEP', 'PCAP'})
+
+    def test_rerun_keeps_open_choice_made_in_django_admin(self):
+        call_command('seed_courses', stdout=StringIO())
+        Certification.objects.filter(code='AZ-900').update(featured=True)
+        Certification.objects.filter(code='PCAP').update(featured=False)
+        call_command('seed_courses', stdout=StringIO())
+        self.assertEqual(set(Certification.objects.filter(featured=True).values_list('code', flat=True)),
+                         {'PCEP', 'AZ-900'})
