@@ -18,23 +18,30 @@ v1 (`../Project`) was a PHP/MySQL demo. v2 rebuilds it with a modern stack: a Re
 |---|---|---|
 | Frontend | React 19 + Vite + TypeScript, React Router | Fast dev server, typed code, one page per v1 screen |
 | Backend | Django 6 + Django REST Framework | Built-in auth, admin panel and ORM; DRF for the JSON API |
-| Database | SQLite for now → PostgreSQL later | SQLite needs no setup while we start |
-| Runtime | Docker + docker compose, Nginx | Same setup on every machine |
+| Database | PostgreSQL 17 (Docker); SQLite for local dev without Docker | Real database in Docker, no setup locally |
+| File storage | SeaweedFS (S3 API) in Docker; any hosted S3 in production | Uploads and course videos in object storage, like a real deployment |
+| Runtime | Docker + docker compose, Nginx, gunicorn | Same setup on every machine |
 
 ## Project structure
 
 ```
 Project_v2/
-├── frontend/            React app (see frontend/README.md)
-│   └── src/api/         API layer: auth calls Django, the rest is still a mock (data saved in the browser)
+├── frontend/            React app (see frontend/README.md), Nginx config
+│   └── src/api/         API layer: every call goes to Django
 ├── backend/             Django project
-│   ├── config/          settings, URLs, WSGI/ASGI
-│   ├── accounts/        users, sign up, sign in, sign out (API under /api/auth/)
+│   ├── config/          settings, URLs, S3 client, setup_storage command
+│   ├── accounts/        users, sign up / in / out, student profile   (/api/auth/)
+│   ├── courses/         catalog, enrolment, course player, import_course (/api/certifications/, /api/courses/)
+│   ├── whitetest/       white test question banks and attempts       (/api/white-test/)
+│   ├── vouchers/        exam voucher requests                        (/api/vouchers/)
+│   ├── contact/         contact form and admin inbox                 (/api/messages/)
+│   ├── news/            homepage news images                         (/api/news/)
+│   ├── stats/           dashboards and statistics                    (/api/stats/)
 │   ├── manage.py
 │   └── requirements.txt
-├── docs/                this file + design specs and plans
+├── docs/                this file + design specs and plans (docs/superpowers/)
 ├── .env.example         Docker settings to copy to .env
-└── docker-compose.yml   full app: Nginx + Django + PostgreSQL
+└── docker-compose.yml   full app: Nginx + Django + PostgreSQL + SeaweedFS
 ```
 
 ## Steps done
@@ -64,7 +71,7 @@ Project_v2/
    - New `courses` app: certifications, course sections, videos, enrolments and watched videos, all visible in the Django admin.
    - `python manage.py seed_courses` creates the 40 certifications, the PCEP / PCAP courses and the demo enrolments (user1: 2 PCAP videos watched, user2: all of them).
    - Catalog, enrolment, "My certifications", cancel and the course player now call the Django API.
-   - **Protected videos**: video and subtitle files go through Django, which checks the enrolment. Files live in `backend/media/courses/<media path>/<section folder>/` (kept out of Git). Behind Nginx, set `COURSE_MEDIA_ACCEL = True` so Nginx sends the file (X-Accel-Redirect, location `/protected-media/` marked `internal`).
+   - **Protected videos** (replaced by signed S3 links in step 16): video and subtitle files went through Django, which checks the enrolment. Files live in `backend/media/courses/<media path>/<section folder>/` (kept out of Git). Behind Nginx, set `COURSE_MEDIA_ACCEL = True` so Nginx sends the file (X-Accel-Redirect, location `/protected-media/` marked `internal`).
    - **Progress at 90 %**: the player sends the playback position and Django checks the 90 % rule itself, using the duration stored in the database. The position still comes from the browser, so a student who sends a fake position can cheat: it stops mistakes, not fraud.
    - **Open for enrolment** (difference with v1): v1 opened "the first 3 certifications in catalog order". v2 stores a `featured` checkbox per certification instead (PCEP, PCAP and AWS-CLF by default, the same 3), so an admin can open or close one in the Django admin. An unknown certification gets the same "not currently open" message as in v1.
    - The other pages (dashboard, vouchers, white test, profile) still read the mock data; enrolments are copied there from Django until they move too.
@@ -84,7 +91,7 @@ Project_v2/
 
 10. **Whole app in Docker** (2026-12-04)
     - `docker compose up --build -d` runs three containers: **web** (Nginx: React build, single entry point on :8088), **backend** (Django with gunicorn, not reachable from outside) and **db** (PostgreSQL 17, data in the `pgdata` volume).
-    - Nginx forwards `/api/` and `/django-admin/` to Django, serves the admin's CSS from `/static/` and news images from `/media/` (shared volumes), and sends course videos through the internal `/protected-media/` location once Django has checked the enrolment (X-Accel-Redirect, so seeking works).
+    - Nginx forwards `/api/` and `/django-admin/` to Django, serves the admin's CSS from `/static/` and news images from `/media/` (shared volumes), and sends course videos through the internal `/protected-media/` location once Django has checked the enrolment (X-Accel-Redirect, so seeking works). Images and videos moved to S3 storage in step 16.
     - The Django admin moved from `/admin/` to `/django-admin/` (local dev too): `/admin/...` are the React admin pages.
     - Settings come from environment variables (`.env`, see `.env.example`); with no `.env`, local dev is unchanged (SQLite, DEBUG on). With `DJANGO_DEBUG=false`, Django refuses to start without `DJANGO_SECRET_KEY`.
     - On every start the backend waits for PostgreSQL, applies migrations, collects static files and, when `DJANGO_SEED_DEMO=true`, runs the seed commands (they never create duplicates).
@@ -114,18 +121,40 @@ Project_v2/
     - The mock voucher functions were removed from the frontend; the mock `voucherRequests` table stays because the statistics still read it.
     - Automated tests: `python manage.py test vouchers`.
 
+14. **Dashboards and statistics connected to Django** (stats app, 2026-12-05)
+    - New read-only `stats` app with one endpoint per page: student dashboard, admin dashboard, admin statistics. The numbers are counted by the database.
+    - **Ready for the exam** now means progress 100 % **and** white test passed (the moment a voucher can be requested); an earned certification no longer counts as ready.
+    - **Students** counts only students (v1 counted every user, admins included).
+    - Before counting, white tests whose 10 minutes ran out are closed, so a passing test that was never submitted still counts.
+    - Automated tests: `python manage.py test stats`.
+
+15. **Frontend mock deleted** (2026-12-05)
+    - Every page now reads Django, so the browser mock (`db.ts`, `fixtures.ts`, `queries.ts`, `util.ts`), the copies of Django data into it and the "Reset demo data" link were removed (about 500 lines).
+
+16. **S3 storage for images and course videos** (2026-12-05)
+    - New `storage` container: **SeaweedFS** with the S3 API on port 8333 (this PC only). Two buckets: `tekup-media` (public read, no listing: news images, profile photos) and `tekup-courses` (private: course videos and subtitles). `setup_storage` creates them when the backend starts.
+    - **Videos through signed links**: the stream URL checks the enrolment, then redirects to a link signed for 2 hours (`COURSE_LINK_SECONDS`); the browser streams straight from the storage and seeking works. Subtitles are read from the bucket and returned by Django.
+    - Nothing is served from local folders any more: the `media` volume, Nginx `/media/` and `/protected-media/`, X-Accel-Redirect and `backend/media/` are gone.
+    - **Real PCEP course**: `import_course` uploads a course folder (v1 layout `1. Section/1. Title.mp4` + `.srt`), converts subtitles to WebVTT and syncs the sections and videos. Running it again uploads nothing new and keeps students' progress. PCEP: 5 sections, 115 videos.
+    - Safety: with `DJANGO_DEBUG=false`, Django refuses to start with missing or public S3 keys.
+    - Explained in detail in `../UML-proj-ing4/s3-storage-explained.md`.
+    - Automated tests: `python manage.py test config courses` (storage, signed links, import).
+
 ### File storage
 
-Uploaded files go through Django's storage layer, so the code is the same wherever the files live:
+Every uploaded file lives in S3 object storage, through Django's storage layer (`django-storages` + `boto3`):
+
+| What | Bucket | Who can read it |
+|---|---|---|
+| News images, profile photos | `tekup-media` | anyone with the file's address (no listing) |
+| Course videos, subtitles | `tekup-courses` | nobody directly: enrolled students get a 2-hour signed link from Django |
 
 | Where | Storage |
 |---|---|
-| Development | local folder `backend/media/public/` (kept out of Git), served by Django at `/media/` (the Vite dev server forwards `/media` too) |
-| Docker (now) | the `media` volume, written by Django and served by Nginx at `/media/` |
-| Docker (next step) | SeaweedFS, an S3-compatible storage container |
-| Real deployment | a hosted S3 service (AWS S3, Cloudflare R2, …): only the settings change |
+| Docker | the `storage` container (SeaweedFS), data in the `seaweed` volume |
+| Local dev without Docker | the same container: `docker compose up -d storage` |
+| Real deployment | a hosted S3 service (AWS S3, Cloudflare R2, …): only `.env` changes |
 
-Course videos stay in `backend/media/courses/` (mounted read-only into the containers under Docker), **outside** `MEDIA_ROOT`, so they are never public: Django checks the enrolment first.
 MinIO was considered but its free edition is no longer maintained (GitHub repository archived in April 2026, official Docker image removed), so SeaweedFS was chosen instead.
 
 ## Auth API
@@ -153,8 +182,8 @@ Passwords follow Django's rules: at least 8 characters, not too common, not all 
 | POST | `/api/certifications/<id>/cancel/` | Cancels an in-progress enrolment (200), else 400 |
 | GET | `/api/courses/<id>/` | Sections, videos, progress. Unknown → 404, not enrolled → 403 |
 | POST | `/api/courses/videos/<id>/watched/` | Body `position, duration` (seconds). Counts the video once past 90 %, returns the new progress |
-| GET | `/api/courses/videos/<id>/stream/` | The video file, enrolled students only |
-| GET | `/api/courses/videos/<id>/subtitles/` | The .vtt subtitles, enrolled students only |
+| GET | `/api/courses/videos/<id>/stream/` | Enrolled students: 302 to a signed storage link valid 2 hours. Not enrolled → 403, no file → 404 |
+| GET | `/api/courses/videos/<id>/subtitles/` | Enrolled students: the .vtt subtitles (`text/vtt`), read from the bucket |
 
 ## Messages API
 
@@ -205,6 +234,14 @@ All URLs start with `/api/white-test/<certId>/`. Not enrolled or progress below 
 
 `POST /api/certifications/<id>/cancel/` now answers 400 when a pending or approved voucher request exists.
 
+## Stats API
+
+| Method | URL | Who | What it does |
+|---|---|---|---|
+| GET | `/api/stats/dashboard/` | student | `{displayName, email, earned, inProgress, examReady}` |
+| GET | `/api/stats/admin-dashboard/` | admin | `{pendingVouchers, students, enrolments, unreadMessages}` |
+| GET | `/api/stats/admin/` | admin | `{students, catalogSize, enrolments, inProgress, earned, examReady, vouchers, pendingVouchers, top}`; `top` = 5 certifications with the most enrolments |
+
 ## How to run
 
 **Frontend**
@@ -222,7 +259,9 @@ cd backend
 py -3.13 -m venv .venv                 # first time only
 .venv\Scripts\activate
 pip install -r requirements.txt        # first time only
+docker compose up -d storage           # from the project folder: Django needs the S3 storage
 python manage.py migrate               # create / update the database
+python manage.py setup_storage         # create the buckets
 python manage.py seed_demo_users       # first time: demo accounts from frontend/README.md
 python manage.py seed_courses          # then: certifications, courses, demo enrolments
 python manage.py seed_messages         # demo contact message
@@ -236,11 +275,19 @@ python manage.py test                  # run the tests
 **Docker (whole app)**
 
 ```
-copy .env.example .env                 # first time: then change DJANGO_SECRET_KEY and POSTGRES_PASSWORD
+copy .env.example .env                 # first time: then change DJANGO_SECRET_KEY, POSTGRES_PASSWORD and the S3 keys
 docker compose up --build -d           # http://localhost:8088  (Django admin: /django-admin/)
 docker compose logs -f backend         # see migrations, seeding, requests
-docker compose down                    # stop (add -v to also delete the database and uploaded images)
+docker compose down                    # stop (add -v to also delete the database and the stored files)
 ```
+
+**Import a course's videos** (folder layout `1. Section/1. Title.mp4` + `.srt`; safe to repeat):
+
+```
+docker compose run --rm --no-deps --entrypoint python -v "<course folder>:/import:ro" backend manage.py import_course /import PCEP
+```
+
+In Git Bash on Windows, put `MSYS_NO_PATHCONV=1` in front and write the folder as `C:/...`.
 
 | Variable | Used for |
 |---|---|
@@ -250,8 +297,13 @@ docker compose down                    # stop (add -v to also delete the databas
 | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | database created by the `db` container (`POSTGRES_HOST` is set by compose) |
 | `DJANGO_SEED_DEMO` | `true`: create the demo accounts and data on start |
 | `WEB_PORT` | host port of the app (default 8088) |
+| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | storage keys; private values required when `DJANGO_DEBUG=false` |
+| `S3_PUBLIC_URL` | address the browser uses for images and signed video links (`http://localhost:8333`) |
+| `S3_MEDIA_BUCKET`, `S3_COURSES_BUCKET`, `S3_REGION` | bucket names (`tekup-media`, `tekup-courses`) and signing region |
+| `COURSE_LINK_SECONDS` | life of a signed video link (default 7200 = 2 hours) |
 
 ## Next steps
 
-- Move the other features from the mock API to Django, one by one. Still on the mock: stats (last, once everything else is on Django).
-- Add SeaweedFS to `docker-compose.yml` and move news images and course videos to S3 storage.
+- Fix the small issues left by the reviews (in progress).
+- White-test questions and course videos for the other certifications (videos: `import_course`).
+- Report and presentation.
