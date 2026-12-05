@@ -34,6 +34,7 @@ export default function AdminVouchers() {
   const flashKey = params.get('flash')
   const { data, error, reload } = useAsync(() => vouchers.listAll(filter), [filter])
   const [approveTarget, setApproveTarget] = useState<AdminVoucherRow | null>(null)
+  const [earnTarget, setEarnTarget] = useState<AdminVoucherRow | null>(null)
   const [password, setPassword] = useState('')
   // One-shot like v1's session value: shown with the flash that created it.
   const [mailto, setMailto] = useState<{ flash: string; value: VoucherMailto } | null>(null)
@@ -54,6 +55,7 @@ export default function AdminVouchers() {
       else setActionError(err instanceof Error ? err.message : 'Something went wrong.')
     } finally {
       setApproveTarget(null)
+      setEarnTarget(null)
       setPassword('')
       reload()
     }
@@ -170,7 +172,7 @@ export default function AdminVouchers() {
                         ) : r.status === 'earned' ? null : (
                           <>
                             {r.status === 'approved' && (
-                              <button type="button" className="wt-btn wt-btn--primary" disabled={busy} onClick={() => void act(r, 'earn')}>Mark as earned</button>
+                              <button type="button" className="wt-btn wt-btn--primary" disabled={busy} onClick={() => setEarnTarget(r)}>Mark as earned</button>
                             )}
                             <button type="button" className="wt-btn wt-btn--soft" disabled={busy} onClick={() => void act(r, 'reset')}>Reset to pending</button>
                           </>
@@ -221,6 +223,24 @@ export default function AdminVouchers() {
             </div>
           </div>
         </form>
+      </Modal>
+
+      <Modal open={earnTarget !== null} onClose={() => setEarnTarget(null)} contentClassName="enroll-modal approve-modal" labelledBy="earnVoucherLabel">
+        <div className="modal-body">
+          <div className="enroll-icon approve-icon"><i className="fa fa-trophy"></i></div>
+          <h4 id="earnVoucherLabel">Confirm certification earned</h4>
+          <p>Mark <strong>{earnTarget ? studentName(earnTarget) : '—'}</strong>
+            {' '}as having earned <strong>{earnTarget?.certification.name ?? '—'}</strong>
+            {' '}<span className="approve-cert-code">({earnTarget?.certification.code})</span>?
+            {' '}This cannot be undone from this page.</p>
+          <div className="enroll-actions">
+            <button type="button" className="wt-btn wt-btn--primary" disabled={busy} onClick={() => earnTarget && void act(earnTarget, 'earn')}>
+              <span>Mark as earned</span>
+              <span className="wt-btn-arrow" aria-hidden="true">→</span>
+            </button>
+            <button type="button" className="cancel-link" onClick={() => setEarnTarget(null)}>Cancel</button>
+          </div>
+        </div>
       </Modal>
     </>
   )

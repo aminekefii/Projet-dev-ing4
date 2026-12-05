@@ -8,7 +8,7 @@ from courses.views import IsStudent, cert_json, error
 from whitetest.services import has_passed, is_available
 
 from .models import APPROVED, EARNED, PENDING, REJECTED, VoucherRequest
-from .services import ActionNotAllowed, apply_action, request_voucher
+from .services import ActionNotAllowed, VoucherGone, apply_action, request_voucher
 
 NOT_ALLOWED = 'This request cannot be changed that way.'
 WRONG_PASSWORD = 'Incorrect admin password — the voucher was not approved.'
@@ -124,6 +124,8 @@ class AdminActionView(APIView):
                 return error(WRONG_PASSWORD)
         try:
             apply_action(voucher, action)
+        except VoucherGone:
+            return error('Voucher request not found.', status.HTTP_404_NOT_FOUND)
         except ActionNotAllowed:
             return error(NOT_ALLOWED)
         return Response({})

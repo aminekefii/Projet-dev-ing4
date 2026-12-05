@@ -10,6 +10,10 @@ class ActionNotAllowed(Exception):
     pass
 
 
+class VoucherGone(Exception):
+    """La demande n'existe plus au moment de l'action."""
+
+
 # Action -> (états de départ autorisés)
 ALLOWED_FROM = {
     'approve': {PENDING},
@@ -49,7 +53,10 @@ def apply_action(voucher, action):
         raise ActionNotAllowed(action)
     with transaction.atomic():
         # Relecture sous verrou : l'état peut avoir changé depuis le chargement.
-        locked = VoucherRequest.objects.select_for_update().get(pk=voucher.pk)
+        try:
+            locked = VoucherRequest.objects.select_for_update().get(pk=voucher.pk)
+        except VoucherRequest.DoesNotExist:
+            raise VoucherGone(voucher.pk)  # supprimée entre-temps (ex. annulation)
         if state(locked) not in ALLOWED_FROM[action]:
             raise ActionNotAllowed(action)
         now = timezone.now()

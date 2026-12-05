@@ -149,10 +149,12 @@ class CancelView(APIView):
         if enrolment is None:
             return error('That enrolment could not be cancelled.')
         # Une demande de bon en attente ou approuvée bloque l'annulation ; une demande refusée est supprimée avec elle.
-        vouchers = VoucherRequest.objects.filter(user=request.user, certification_id=cert_id)
-        if vouchers.filter(status__in=[PENDING, APPROVED]).exists():
-            return error("You have a voucher request for this certification, so it can't be cancelled.")
         with transaction.atomic():
+            # Verrou sur les demandes : une demande relancée en même temps ne part pas avec l'inscription.
+            vouchers = VoucherRequest.objects.select_for_update().filter(
+                user=request.user, certification_id=cert_id)
+            if any(v.status in (PENDING, APPROVED) for v in vouchers):
+                return error("You have a voucher request for this certification, so it can't be cancelled.")
             vouchers.delete()
             enrolment.delete()
         return flash('success', 'Enrolment cancelled.')

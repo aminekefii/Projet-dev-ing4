@@ -8,7 +8,7 @@ from courses.models import Certification, Enrolment
 from whitetest.models import Attempt, Question
 
 from .models import APPROVED, EARNED, PENDING, REJECTED, VoucherRequest
-from .services import ActionNotAllowed, apply_action, request_voucher, state
+from .services import ActionNotAllowed, VoucherGone, apply_action, request_voucher, state
 
 
 class VoucherServicesTests(TestCase):
@@ -130,6 +130,12 @@ class VoucherServicesTests(TestCase):
         self.enrolment.delete()
         with self.assertRaises(ActionNotAllowed):
             apply_action(v, 'earn')
+
+    def test_deleted_voucher_raises_voucher_gone(self):
+        v = self.make_voucher(PENDING)
+        VoucherRequest.objects.filter(pk=v.pk).delete()
+        with self.assertRaises(VoucherGone):
+            apply_action(v, 'approve')
 
 
 PASSWORD = 'blue-falcon-42'
