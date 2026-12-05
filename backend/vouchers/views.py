@@ -116,6 +116,8 @@ class AdminActionView(APIView):
         if not hasattr(data, 'get'):  # corps JSON qui n'est pas un objet
             return error(NOT_ALLOWED)
         action = data.get('action')
+        if not isinstance(action, str):
+            return error(NOT_ALLOWED)
         if action == 'approve':
             password = data.get('password')
             if not isinstance(password, str) or password == '' or not request.user.check_password(password):

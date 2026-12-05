@@ -251,6 +251,19 @@ class VoucherApiTests(APITestCase):
         self.assertEqual((r.status_code, r.data), (200, {}))
         self.assertFalse(VoucherRequest.objects.exists())
 
+    def test_repeated_request_is_unchanged_and_not_rechecked(self):
+        for st in (PENDING, APPROVED):
+            VoucherRequest.objects.all().delete()
+            self.enrolment.progress = 100
+            self.enrolment.save()
+            v = self.make_voucher(st)
+            self.enrolment.progress = 50
+            self.enrolment.save()
+            r = self.post(self.request_url(self.pcap))
+            self.assertEqual((r.status_code, r.data), (200, {}))
+            again = VoucherRequest.objects.get()
+            self.assertEqual((again.status, again.requested_at), (st, v.requested_at))
+
     # --- admin ---
 
     def other_student(self, n):
@@ -309,7 +322,8 @@ class VoucherApiTests(APITestCase):
         v = self.make_voucher(PENDING)
         self.sign_in(self.admin)
         url = f'/api/vouchers/admin/{v.id}/'
-        for body in ({'action': 'reset'}, {'action': 'earn'}, {'action': 'explode'}, {}):
+        for body in ({'action': 'reset'}, {'action': 'earn'}, {'action': 'explode'}, {},
+                     {'action': []}, {'action': {}}, {'action': 5}):
             r = self.post(url, body)
             self.assertEqual((r.status_code, r.data['detail']), (400, NOT_ALLOWED))
         # Corps qui n'est pas un objet JSON : 400, pas 500.
