@@ -5,7 +5,14 @@
 #   docker compose --profile dev up dev     -> Vite dev server on http://localhost:5173 (Django on the host)
 #
 # web (Nginx: React build + entry point) -> backend (Django/gunicorn) -> db (PostgreSQL).
-# Course videos: put them in backend/media/courses/ on the host (mounted read-only).
+# storage (SeaweedFS, S3 API on :8333): every uploaded file.
+#   tekup-media   public read (no listing): news images, profile photos
+#   tekup-courses private: course videos + subtitles; the browser gets 2-hour signed links from Django
+#
+# Import a course folder ("1. Section/1. Title.mp4" + .srt) into storage (safe to repeat):
+#   docker compose run --rm --no-deps --entrypoint python -v "<course folder>:/import:ro" \
+#     backend manage.py import_course /import PCEP
+#   (Git Bash on Windows: prefix with MSYS_NO_PATHCONV=1 and use C:/... paths.)
 
 services:
   db:
@@ -43,7 +50,7 @@ services:
           {"name": "anonymous", "actions": ["Read:$$S3_MEDIA_BUCKET"]}
         ]}
         EOF
-        exec weed server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json
+        exec weed server -ip=storage -ip.bind=0.0.0.0 -master.peers=none -master.volumeSizeLimitMB=1024 -volume.max=0 -dir=/data -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json
     volumes:
       - seaweed:/data
     ports:

@@ -31,17 +31,19 @@ Proposed architecture (draft)
  Browser ------> |  Nginx (single entry point)                             |
                  |   /        -> React app                                |
                  |   /api/    -> Django + DRF (gunicorn)                  |
-                 |   /admin/  -> Django admin                             |
-                 |   /media/  -> protected videos (internal only)         |
+                 |   /django-admin/ -> Django admin                       |
                  |                                                        |
                  |  PostgreSQL                                            |
+                 |  SeaweedFS (S3 API, :8333): uploads + course videos    |
                  |  Mailpit (dev only: catches outgoing emails)           |
                  +--------------------------------------------------------+
 
 Ideas / improvements over v1 (to be confirmed)
 ----------------------------------------------
-1. Protected video streaming: Django checks enrolment, then Nginx serves the
-   file via X-Accel-Redirect (replaces stream.php, proper seeking).
+1. Protected video streaming: Django checks enrolment, then redirects to a
+   2-hour signed link on the private S3 bucket (replaces stream.php, proper
+   seeking). Built 2026-12-05 (step 3, S3 storage); the earlier X-Accel-Redirect
+   version was removed.
 2. Honest progress tracking: the player reports watched time; a video counts
    only after ~90% watched (v1 allowed faking 100%).
 3. Django admin as back office (vouchers, messages, news, question banks,
