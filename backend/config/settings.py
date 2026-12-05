@@ -68,6 +68,7 @@ INSTALLED_APPS = [
     'courses',
     'contact',
     'news',
+    'whitetest',
 ]
 
 AUTH_USER_MODEL = 'accounts.User'
