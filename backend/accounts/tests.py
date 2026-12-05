@@ -24,16 +24,17 @@ class AuthTests(APITestCase):
         token = self.client.cookies['csrftoken'].value
         return self.client.post(url, data or {}, format='json', HTTP_X_CSRFTOKEN=token)
 
-    def test_register_creates_student_and_signs_in(self):
+    def test_register_creates_student_and_returns_setup(self):
         r = self.post(REGISTER, VALID)
         self.assertEqual(r.status_code, 201)
-        self.assertEqual(r.data['email'], 'sam@tek-up.de')
-        self.assertEqual(r.data['role'], 'student')
-        self.assertEqual(set(r.data), {'id', 'email', 'firstname', 'lastname', 'role', 'createdAt'})
+        self.assertEqual(set(r.data), {'setup'})
+        self.assertEqual(set(r.data['setup']), {'email', 'qrSvg', 'secret'})
+        self.assertEqual(r.data['setup']['email'], 'sam@tek-up.de')
         user = User.objects.get(email='sam@tek-up.de')
         self.assertTrue(user.groups.filter(name='student').exists())
         self.assertNotEqual(user.password, VALID['password'])  # stored hashed
-        self.assertEqual(self.client.get(ME).data['email'], 'sam@tek-up.de')
+        self.assertIsNone(user.authenticator.confirmed_at)
+        self.assertEqual(self.client.get(ME).status_code, 403)  # not signed in before the code
 
     def test_register_rejects_duplicate_email_case_insensitively(self):
         self.post(REGISTER, VALID)
@@ -76,6 +77,7 @@ class AuthTests(APITestCase):
 
     def test_verify_password(self):
         self.post(REGISTER, VALID)
+        self.client.force_login(User.objects.get(email='sam@tek-up.de'))
         self.assertEqual(self.post(VERIFY, {'password': VALID['password']}).status_code, 204)
         self.assertEqual(self.post(VERIFY, {'password': 'wrong'}).status_code, 400)
         self.post(LOGOUT)

@@ -2,7 +2,9 @@ import base64
 from datetime import timedelta
 
 import pyotp
+from django.core.cache import cache
 from django.test import TestCase
+from rest_framework.test import APIClient, APITestCase
 from django.utils import timezone
 
 from . import totp
@@ -96,3 +98,76 @@ class TotpServiceTests(TestCase):
         self.assertFalse(totp.has_confirmed(self.user))
         Authenticator.objects.filter(user=self.user).update(confirmed_at=timezone.now())
         self.assertTrue(totp.has_confirmed(User.objects.get(pk=self.user.pk)))
+
+
+REGISTER = '/api/auth/register/'
+SETUP = '/api/auth/authenticator/setup/'
+CONFIRM = '/api/auth/authenticator/confirm/'
+ME = '/api/auth/me/'
+SIGNUP = {'firstname': 'Sam', 'lastname': 'Test', 'email': 'Sam@Tek-Up.de', 'password': 'blue-falcon-42'}
+WRONG_CODE = 'That code is not correct. Check the app and try again.'
+LOCKED = 'Too many attempts. Try again in 15 minutes.'
+EXPIRED = 'Your setup session has expired. Sign in to continue.'
+
+
+class ApiCase(APITestCase):
+    def setUp(self):
+        cache.clear()  # the per-IP throttle lives in the cache
+        self.client = self.new_client()
+
+    def new_client(self):
+        client = APIClient(enforce_csrf_checks=True)
+        client.get('/api/auth/csrf/')
+        return client
+
+    def post(self, url, data=None, client=None):
+        client = client or self.client
+        token = client.cookies['csrftoken'].value
+        return client.post(url, data or {}, format='json', HTTP_X_CSRFTOKEN=token)
+
+    def wrong_code(self, secret):
+        return '000000' if pyotp.TOTP(secret).now() != '000000' else '111111'
+
+
+class SignupSetupTests(ApiCase):
+    def register(self):
+        r = self.post(REGISTER, SIGNUP)
+        self.assertEqual(r.status_code, 201)
+        return r.data['setup']['secret']
+
+    def test_confirm_with_valid_code_signs_in(self):
+        secret = self.register()
+        r = self.post(CONFIRM, {'code': pyotp.TOTP(secret).now()})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data['email'], 'sam@tek-up.de')
+        self.assertEqual(self.client.get(ME).data['email'], 'sam@tek-up.de')
+        self.assertIsNotNone(Authenticator.objects.get(user__email='sam@tek-up.de').confirmed_at)
+        self.assertNotIn('pending_setup_user', self.client.session)
+
+    def test_confirm_with_wrong_code(self):
+        secret = self.register()
+        r = self.post(CONFIRM, {'code': self.wrong_code(secret)})
+        self.assertEqual((r.status_code, r.data['detail']), (400, WRONG_CODE))
+        self.assertEqual(self.client.get(ME).status_code, 403)
+
+    def test_confirm_without_pending_setup(self):
+        r = self.post(CONFIRM, {'code': '123456'})
+        self.assertEqual((r.status_code, r.data['detail']), (400, EXPIRED))
+
+    def test_confirm_locked_after_five_wrong_codes(self):
+        secret = self.register()
+        for _ in range(totp.MAX_ATTEMPTS):
+            self.post(CONFIRM, {'code': self.wrong_code(secret)})
+        r = self.post(CONFIRM, {'code': pyotp.TOTP(secret).now()})
+        self.assertEqual((r.status_code, r.data['detail']), (400, LOCKED))
+
+    def test_setup_get_returns_pending_or_404(self):
+        secret = self.register()
+        r = self.client.get(SETUP)
+        self.assertEqual((r.status_code, r.data['setup']['secret']), (200, secret))
+        self.assertEqual(self.new_client().get(SETUP).status_code, 404)
+
+    def test_confirm_is_throttled_per_ip(self):
+        codes = [self.post(CONFIRM, {'code': '123456'}).status_code for _ in range(11)]
+        self.assertEqual(codes[:10], [400] * 10)
+        self.assertEqual(codes[10], 429)

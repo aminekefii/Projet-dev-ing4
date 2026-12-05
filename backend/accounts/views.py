@@ -6,11 +6,13 @@ from django.contrib.auth.models import Group
 from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import UploadedFile
 from django.db import transaction
+from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from config.uploads import detect_type
@@ -18,7 +20,8 @@ from contact.views import error, text
 from courses.models import Enrolment
 from courses.views import IsStudent
 
-from .models import STUDENT, Profile
+from . import totp
+from .models import STUDENT, Profile, User
 from .serializers import LoginSerializer, RegisterSerializer, UserSerializer
 
 
@@ -64,8 +67,59 @@ class RegisterView(APIView):
         with transaction.atomic():
             user = serializer.save()
             user.groups.add(Group.objects.get(name=STUDENT))
-        login(request, user)
-        return Response(UserSerializer(user).data, status=status.HTTP_201_CREATED)
+        # Not signed in yet: the account is usable once the authenticator code is confirmed.
+        return Response({'setup': begin_setup(request, user)}, status=status.HTTP_201_CREATED)
+
+
+PENDING = 'pending_setup_user'
+
+
+def begin_setup(request, user):
+    """Starts (or resumes) the authenticator setup of this user in this browser session."""
+    request.session[PENDING] = user.id
+    return totp.setup_payload(totp.start_setup(user))
+
+
+def pending_user(request):
+    user_id = request.session.get(PENDING)
+    return User.objects.filter(pk=user_id, is_active=True).first() if user_id else None
+
+
+class AuthenticatorSetupView(APIView):
+    """GET /api/auth/authenticator/setup/ : the pending setup again (page refreshed)."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        user = pending_user(request)
+        if user is None or totp.has_confirmed(user):
+            return error('No authenticator setup in progress.', status.HTTP_404_NOT_FOUND)
+        return Response({'setup': totp.setup_payload(totp.start_setup(user))})
+
+
+@method_decorator(csrf_protect, name='dispatch')
+class AuthenticatorConfirmView(APIView):
+    """POST /api/auth/authenticator/confirm/ {code} : finishes the setup and signs in."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'authenticator'
+
+    def post(self, request):
+        user = pending_user(request)
+        if user is None or totp.has_confirmed(user):
+            return error('Your setup session has expired. Sign in to continue.')
+        auth = totp.start_setup(user)
+        result = totp.check_code(auth, request.data.get('code'))
+        if result == 'locked':
+            return error('Too many attempts. Try again in 15 minutes.')
+        if result == 'wrong':
+            return error('That code is not correct. Check the app and try again.')
+        auth.confirmed_at = timezone.now()
+        auth.save(update_fields=['confirmed_at'])
+        login(request, user)  # keeps the session data, so the pending key is removed below
+        request.session.pop(PENDING, None)
+        return Response(UserSerializer(user).data)
 
 
 @method_decorator(csrf_protect, name='dispatch')

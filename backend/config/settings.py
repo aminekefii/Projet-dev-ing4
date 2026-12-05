@@ -83,6 +83,8 @@ REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': ['rest_framework.authentication.SessionAuthentication'],
     'DEFAULT_PERMISSION_CLASSES': ['rest_framework.permissions.IsAuthenticated'],
     'DEFAULT_RENDERER_CLASSES': ['rest_framework.renderers.JSONRenderer'],
+    # Authenticator codes (confirm, password reset): at most 10 tries per minute from one address.
+    'DEFAULT_THROTTLE_RATES': {'authenticator': '10/min'},
 }
 
 MIDDLEWARE = [
