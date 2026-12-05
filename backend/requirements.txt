@@ -7,3 +7,5 @@ gunicorn==27.0.1
 psycopg[binary]==3.3.9
 django-storages[s3]==1.14.6
 boto3==1.44.19
+pyotp==2.12.4
+qrcode==8.2

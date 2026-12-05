@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.forms import UserChangeForm, UserCreationForm
 
-from .models import Profile, User
+from .models import Authenticator, Profile, User
 
 
 class EmailUserCreationForm(UserCreationForm):
@@ -41,3 +41,12 @@ class ProfileAdmin(admin.ModelAdmin):
     # La photo se change seulement par la page Profil (format vérifié, nom aléatoire, ancienne supprimée).
     readonly_fields = ('photo',)
     search_fields = ('user__email', 'phone', 'address')
+
+
+@admin.register(Authenticator)
+class AuthenticatorAdmin(admin.ModelAdmin):
+    # Deleting a row = "reset the authenticator": the student scans a new QR code at the next sign-in.
+    list_display = ('user', 'confirmed_at', 'locked_until', 'created_at')
+    search_fields = ('user__email',)
+    exclude = ('secret', 'last_used_step')
+    readonly_fields = ('user', 'confirmed_at', 'created_at')

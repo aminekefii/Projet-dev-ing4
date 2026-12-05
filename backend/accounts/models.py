@@ -70,3 +70,20 @@ def delete_profile_photo(sender, instance, **kwargs):
     """Deleting a student (cascade) or a profile also deletes the photo file: it must not stay public."""
     if instance.photo:
         instance.photo.delete(save=False)
+
+
+class Authenticator(models.Model):
+    """Authenticator app (TOTP) of a student: confirmed at sign-up, used to reset a forgotten password."""
+
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='authenticator')
+    secret = models.CharField(max_length=32)
+    # Empty until the first correct code: the setup is not finished.
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+    # 30-second step of the last accepted code: a code is never accepted twice.
+    last_used_step = models.BigIntegerField(default=0)
+    failed_attempts = models.PositiveSmallIntegerField(default=0)
+    locked_until = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f'Authenticator of {self.user.email}'
