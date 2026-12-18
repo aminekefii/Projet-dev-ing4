@@ -9,3 +9,4 @@ django-storages[s3]==1.14.6
 boto3==1.44.19
 pyotp==2.12.4
 qrcode==8.2
+groq==1.7.0

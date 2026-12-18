@@ -74,6 +74,7 @@ INSTALLED_APPS = [
     'whitetest',
     'vouchers',
     'stats',
+    'chatbot',
 ]
 
 AUTH_USER_MODEL = 'accounts.User'
@@ -93,7 +94,8 @@ REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': ['rest_framework.permissions.IsAuthenticated'],
     'DEFAULT_RENDERER_CLASSES': ['rest_framework.renderers.JSONRenderer'],
     # Authenticator codes (confirm, password reset): at most 10 tries per minute from one address.
-    'DEFAULT_THROTTLE_RATES': {'authenticator': '10/min'},
+    # Landing page chatbot: 5 questions per minute (the free Groq quota is shared by every visitor).
+    'DEFAULT_THROTTLE_RATES': {'authenticator': '10/min', 'chatbot': '5/min'},
     # One proxy (nginx) in front of Django: what the client writes in X-Forwarded-For is ignored.
     'NUM_PROXIES': 1,
 }
@@ -201,6 +203,12 @@ MAILERS = {
 
 
 
+
+
+# ---------- Landing page chatbot (Groq) ----------
+# Without a key the site works as usual and the chat says it is not available.
+GROQ_API_KEY = os.environ.get('GROQ_API_KEY', '').strip()
+GROQ_MODEL = os.environ.get('GROQ_MODEL', '').strip() or 'openai/gpt-oss-120b'
 
 
 # ---------- Stockage S3 (SeaweedFS en Docker, S3 hébergé en production) ----------
