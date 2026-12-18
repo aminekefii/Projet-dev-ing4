@@ -2,6 +2,7 @@ import { useState, type ChangeEvent, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { messages, news, type ContactForm } from '../../api'
 import { Carousel } from '../../components/Carousel'
+import { ChatWidget } from '../../components/ChatWidget'
 import { useAsync } from '../../hooks/useAsync'
 import { usePageTitle } from '../../hooks/usePageTitle'
 import { noop } from '../../lib/noop'
@@ -380,6 +381,7 @@ export default function Home() {
       </div>
     </div>
   </div>
+  <ChatWidget />
     </>
   )
 }
