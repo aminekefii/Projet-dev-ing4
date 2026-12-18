@@ -12,6 +12,7 @@ export function ChatWidget() {
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
   const logRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const toggleRef = useRef<HTMLButtonElement>(null)
@@ -48,7 +49,9 @@ export function ChatWidget() {
       setError(err instanceof Error ? err.message : 'The assistant is not available right now.')
     } finally {
       setBusy(false)
-      inputRef.current?.focus()
+      // Not when the visitor is already typing elsewhere, such as in the contact form.
+      const active = document.activeElement
+      if (active === document.body || rootRef.current?.contains(active)) inputRef.current?.focus()
     }
   }
 
@@ -58,7 +61,7 @@ export function ChatWidget() {
   }
 
   return (
-    <div className="chat-widget" onKeyDown={e => { if (e.key === 'Escape' && open) close() }}>
+    <div ref={rootRef} className="chat-widget" onKeyDown={e => { if (e.key === 'Escape' && open) close() }}>
       {open && (
         <section id="chat-panel" className="chat-panel" aria-label="TEK-UP Assistant">
           <header className="chat-head">

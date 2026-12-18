@@ -163,7 +163,7 @@ Project_v2/
 
 20. **Chatbot on the landing page** (2026-12-18)
     - A round icon at the bottom right of the home page opens a small chat that answers questions about the platform, in the visitor's language.
-    - The browser calls Django (`POST /api/chatbot/`, new `chatbot` app) and Django calls **Groq** (model `openai/gpt-oss-120b`, change it with `GROQ_MODEL`), so the key never reaches the browser.
+    - The browser calls Django (`POST /api/chatbot/`, new `chatbot` app) and Django calls **Groq** (model `openai/gpt-oss-120b`, `GROQ_MODEL` can name another one that accepts `reasoning_effort`), so the key never reaches the browser.
     - Demo: what it knows is a fixed text in `backend/chatbot/knowledge.py`, to update by hand. Conversations are not stored by the app; questions are sent to Groq.
     - Set `GROQ_API_KEY` in `.env` (key from https://console.groq.com/keys), then `docker compose up -d`. Local dev without Docker: set it as an environment variable before `runserver`. Without a key, without internet or over the quota, the chat says it is not available and links to the contact page.
     - Limits: 500 characters per question, 5 questions a minute per address; Groq has its own daily limit for the whole project.
@@ -293,6 +293,7 @@ py -3.13 -m venv .venv                 # first time only
 pip install -r requirements.txt        # first time only
 docker compose up -d storage           # from the project folder: Django needs the S3 storage
 python manage.py migrate               # create / update the database
+python manage.py createcachetable      # cache used by the per-address limits (codes, chatbot)
 python manage.py setup_storage         # create the buckets
 python manage.py seed_demo_users       # first time: demo accounts from frontend/README.md
 python manage.py seed_courses          # then: certifications, courses, demo enrolments

@@ -77,6 +77,12 @@ class ChatbotTests(TestCase):
                 self.assertEqual(self.post(body).status_code, 400)
         self.create.assert_not_called()
 
+    def test_half_an_emoji_is_cleaned(self):
+        # A lone surrogate cannot be sent as UTF-8: it used to crash the Groq client.
+        self.assertEqual(self.client.post(URL, '{"messages": [{"role": "user", "content": "hi \\ud83d"}]}',
+                                          content_type='application/json').status_code, 200)
+        self.create.call_args.kwargs['messages'][1]['content'].encode('utf-8')
+
     def test_question_length(self):
         self.assertEqual(self.post({'messages': [user('a' * MAX_QUESTION)]}).status_code, 200)
         r = self.post({'messages': [user('a' * (MAX_QUESTION + 1))]})
@@ -113,7 +119,7 @@ class ChatbotTests(TestCase):
                 self.assert_unavailable()
 
     def test_empty_answer(self):
-        for empty in (completion(None), completion('  '), SimpleNamespace(choices=[])):
+        for empty in (completion(None), completion('  '), SimpleNamespace(choices=[]), '<html>'):
             with self.subTest(empty=empty), self.assertLogs('chatbot.services', 'WARNING'):
                 self.create.return_value = empty
                 self.assert_unavailable()
